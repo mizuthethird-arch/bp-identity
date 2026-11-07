@@ -10,6 +10,8 @@ import type { DbPool } from './db/pool.js';
 import { pingDb } from './db/pool.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { createLoginRouter } from './routes/staff-auth.js';
+import { createSessionService } from './auth/session.service.js';
+import { createAuditLogger } from './audit/audit-logger.js';
 
 export interface AppDeps {
   env: Env;
@@ -91,7 +93,13 @@ export function createApp({ env, logger, pool }: AppDeps): Express {
       );
   });
 
-  app.use(createLoginRouter(pool, env.JWT_SECRET));
+  app.use(
+    createLoginRouter({
+      pool,
+      sessions: createSessionService({ pool, jwtSecret: env.JWT_SECRET }),
+      audit: createAuditLogger(logger),
+    }),
+  );
 
   app.use(notFoundHandler);
   app.use(errorHandler);

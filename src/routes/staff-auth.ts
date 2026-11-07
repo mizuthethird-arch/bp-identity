@@ -1,38 +1,50 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
-import { z } from 'zod';
+import type { AuditLogger } from '../audit/audit-logger.js';
 import type { DbPool } from '../db/pool.js';
-import { loginStaff } from '../auth/login.service.js';
+import { loginStaff, type LoginDeps } from '../auth/login.service.js';
+import { loginRequestSchema, LOGIN_VALIDATION_MESSAGE } from '../auth/dto/login-request.dto.js';
+import { toLoginResponseDto } from '../auth/dto/login-response.dto.js';
+import type { SessionService } from '../auth/session.service.js';
 import { createLoginLimiter } from '../middleware/rate-limit.js';
+import { requestContext } from '../middleware/request-context.js';
 
-const loginBody = z.object({
-  email: z
-    .email()
-    .max(254)
-    .transform((value) => value.trim().toLowerCase()),
-  password: z.string().min(1).max(1024),
-});
+export interface LoginRouterDeps {
+  pool: DbPool;
+  sessions: SessionService;
+  audit: AuditLogger;
+}
 
-export function createLoginRouter(pool: DbPool, jwtSecret: string): Router {
+const SESSION_COOKIE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+export function createLoginRouter(deps: LoginRouterDeps): Router {
   const router = Router();
   const loginLimiter = createLoginLimiter();
+  const loginDeps: LoginDeps = { pool: deps.pool, sessions: deps.sessions, audit: deps.audit };
 
   router.post(
     '/api/v1/staff/auth/login',
     loginLimiter,
+    requestContext(),
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
-        const parsed = loginBody.safeParse(req.body);
+        const parsed = loginRequestSchema.safeParse(req.body);
         if (!parsed.success) {
           res.status(400).json({
-            error: {
-              code: 'VALIDATION_ERROR',
-              message: 'email must be a valid address and password must not be empty',
-            },
+            error: { code: 'VALIDATION_ERROR', message: LOGIN_VALIDATION_MESSAGE },
           });
           return;
         }
 
-        const result = await loginStaff(pool, parsed.data.email, parsed.data.password, jwtSecret);
+        const context = req.context;
+        if (!context) {
+          throw new Error('requestContext middleware not mounted');
+        }
+        const result = await loginStaff(
+          loginDeps,
+          parsed.data.email,
+          parsed.data.password,
+          context,
+        );
 
         if (!result.ok) {
           if (result.error.kind === 'no_staff_access') {
@@ -51,14 +63,11 @@ export function createLoginRouter(pool: DbPool, jwtSecret: string): Router {
           httpOnly: true,
           secure: process.env['NODE_ENV'] === 'production',
           sameSite: 'strict',
-          maxAge: 24 * 60 * 60 * 1000,
+          maxAge: SESSION_COOKIE_MAX_AGE_MS,
           path: '/',
         });
 
-        res.status(200).json({
-          user: result.user,
-          staff: result.staff,
-        });
+        res.status(200).json(toLoginResponseDto(result.user, result.staff));
       } catch (error) {
         next(error);
       }
