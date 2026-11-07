@@ -108,3 +108,51 @@ export async function revokeSession(pool: DbPool, id: string, at: Date): Promise
 
   return result.affectedRows === 1;
 }
+
+export interface SessionStaffRecord {
+  userId: string;
+  staffId: string;
+  venueId: string;
+  role: string;
+  amr: SessionAuthMethod;
+}
+
+interface SessionStaffRow extends RowDataPacket {
+  user_id: string;
+  staff_id: string;
+  venue_id: string;
+  role_name: string;
+  auth_method: SessionAuthMethod;
+}
+
+/**
+ * Loads a session together with its staff membership and role. Returns null
+ * when the session is missing or its staff membership is not active.
+ */
+export async function findSessionStaffById(
+  pool: DbPool,
+  sessionId: string,
+): Promise<SessionStaffRecord | null> {
+  const [rows] = await pool.execute<SessionStaffRow[]>(
+    `SELECT s.user_id, s.staff_id, sm.venue_id, r.name AS role_name, s.auth_method
+       FROM identity_sessions s
+       JOIN identity_staff_members sm ON sm.id = s.staff_id
+       JOIN identity_roles r ON r.id = sm.role_id
+      WHERE s.id = ? AND sm.is_active = 1
+      LIMIT 1`,
+    [sessionId],
+  );
+
+  const row = rows[0];
+  if (!row) {
+    return null;
+  }
+
+  return {
+    userId: row.user_id,
+    staffId: row.staff_id,
+    venueId: row.venue_id,
+    role: row.role_name,
+    amr: row.auth_method,
+  };
+}

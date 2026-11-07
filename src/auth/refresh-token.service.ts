@@ -23,7 +23,8 @@ export interface IssuedRefreshToken {
 
 export type RotateResult =
   | { ok: true; issued: IssuedRefreshToken; sessionId: string }
-  | { ok: false; reason: 'invalid' | 'expired' | 'reuse_detected'; sessionId?: string };
+  | { ok: false; reason: 'invalid' | 'expired'; sessionId?: string }
+  | { ok: false; reason: 'reuse_detected'; sessionId: string };
 
 export interface RefreshTokenLookup {
   sessionId: string;

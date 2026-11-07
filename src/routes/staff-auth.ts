@@ -8,8 +8,12 @@ import { toLoginResponseDto } from '../auth/dto/login-response.dto.js';
 import type { SessionService } from '../auth/session.service.js';
 import type { RefreshTokenService } from '../auth/refresh-token.service.js';
 import { createLoginLimiter } from '../middleware/rate-limit.js';
-import { requestContext } from '../middleware/request-context.js';
-import { requireStaff, type StaffAuthDeps } from '../middleware/require-staff.js';
+import { requestContext, type RequestContext } from '../middleware/request-context.js';
+import {
+  requireStaff,
+  type StaffAuthDeps,
+  type StaffPrincipal,
+} from '../middleware/require-staff.js';
 import { parseCookies } from '../middleware/cookies.js';
 import { csrfProtection } from '../middleware/csrf.js';
 import {
@@ -26,7 +30,7 @@ import {
   type StaffAccessClaims,
 } from '../auth/staff-token.js';
 import { findUserById } from '../auth/repositories/user.repository.js';
-import { findSessionById } from '../auth/repositories/session.repository.js';
+import { findSessionStaffById } from '../auth/repositories/session.repository.js';
 import { findStaffById } from '../auth/repositories/staff.repository.js';
 import { findVenueById } from '../auth/repositories/venue.repository.js';
 
@@ -52,6 +56,16 @@ export interface StaffAuthRouterDeps {
   permissionsForRole: StaffAuthDeps['permissionsForRole'];
 }
 
+/** Every route below mounts requestContext() or requireStaff() before its handler. */
+type ContextRequest = Request & { context: RequestContext };
+type AuthenticatedRequest = Request & { staff: StaffPrincipal };
+
+interface AuthCookieValues {
+  access: string;
+  refresh: string;
+  csrf: string;
+}
+
 function verifyConfig(deps: StaffAuthRouterDeps): StaffSigningConfig {
   return deps.signing;
 }
@@ -61,13 +75,6 @@ function randomToken(): string {
 }
 
 const ERROR_SESSION_EXPIRED = { error: { code: 'session_expired', message: 'Session expired' } };
-interface SessionStaff {
-  userId: string;
-  staffId: string;
-  venueId: string;
-  role: string;
-  amr: 'password' | 'pin' | 'google';
-}
 
 export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
   const router = Router();
@@ -94,39 +101,14 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
     permissionsForRole: deps.permissionsForRole,
   });
 
-  async function findSessionStaff(sessionId: string): Promise<SessionStaff | null> {
-    const session = await findSessionById(deps.pool, sessionId);
-    if (!session) return null;
-    const staff = await findStaffById(deps.pool, session.staffId);
-    if (!staff) return null;
-    return {
-      userId: session.userId,
-      staffId: staff.id,
-      venueId: staff.venueId,
-      role: staff.roleName,
-      amr: session.authMethod,
-    };
-  }
-
-  function setAuthCookies(res: Response, access: string, refresh: string): void {
+  /** Sets the access, refresh and CSRF cookies in one header. CSRF is readable by JS. */
+  function setAuthCookies(res: Response, values: AuthCookieValues): void {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Set-Cookie', [
-      serializeCookie(accessSpec, access),
-      serializeCookie(refreshSpec, refresh),
+      serializeCookie(accessSpec, values.access),
+      serializeCookie(refreshSpec, values.refresh),
+      serializeCookie(csrfSpec, values.csrf),
     ]);
-  }
-
-  /** Issues a fresh CSRF token; readable by JS so the client can echo it back. */
-  function setCsrfCookie(res: Response): string {
-    const token = randomToken();
-    const existing = res.getHeader('Set-Cookie');
-    const lines = Array.isArray(existing)
-      ? existing.map(String)
-      : typeof existing === 'string'
-        ? [existing]
-        : [];
-    res.setHeader('Set-Cookie', [...lines, serializeCookie(csrfSpec, token)]);
-    return token;
   }
 
   function clearAuthCookies(res: Response): void {
@@ -156,16 +138,12 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
             .json({ error: { code: 'VALIDATION_ERROR', message: LOGIN_VALIDATION_MESSAGE } });
           return;
         }
-        const context = req.context;
-        if (!context) {
-          throw new Error('requestContext middleware not mounted');
-        }
 
         const result = await loginStaff(
           loginDeps,
           parsed.data.email,
           parsed.data.password,
-          context,
+          (req as ContextRequest).context,
         );
         if (!result.ok) {
           if (result.error.kind === 'no_staff_access') {
@@ -193,8 +171,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           ttlSeconds: deps.refreshTtlSeconds,
         });
 
-        setAuthCookies(res, access, refresh.token);
-        setCsrfCookie(res);
+        setAuthCookies(res, { access, refresh: refresh.token, csrf: randomToken() });
         res.status(200).json(toLoginResponseDto(result.user, result.staff));
       } catch (error) {
         next(error);
@@ -208,16 +185,13 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
     requireAuth,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
-        const principal = req.staff;
-        if (!principal) {
-          throw new Error('requireStaff did not attach a principal');
-        }
+        const principal = (req as AuthenticatedRequest).staff;
         const user = await findUserById(deps.pool, principal.userId);
         const staff = await findStaffById(deps.pool, principal.staffId);
         const venue = await findVenueById(deps.pool, principal.venueId);
-        if (!user || !staff) {
-          // The token is structurally valid but no longer maps to a live staff
-          // member: this is a dead session, not a permission problem.
+        if (!user || !staff || !venue) {
+          // The token is structurally valid but no longer maps to a live account:
+          // this is a dead session, not a permission problem.
           res.status(401).json(ERROR_SESSION_EXPIRED);
           return;
         }
@@ -227,7 +201,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           staff_member: { id: staff.id, venueId: staff.venueId },
           role: staff.roleName,
           permissions: principal.permissions,
-          venue: venue ? { id: venue.id, name: venue.name } : null,
+          venue: { id: venue.id, name: venue.name },
           device: principal.deviceId === null ? null : { id: principal.deviceId },
           session: {
             id: principal.sessionId,
@@ -258,40 +232,43 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         const rotated = await deps.refreshTokens.rotate(token, deps.refreshTtlSeconds);
         if (!rotated.ok) {
           clearAuthCookies(res);
+          if (rotated.reason === 'reuse_detected') {
+            await deps.sessions.revoke(rotated.sessionId);
+          }
           const code = rotated.reason === 'reuse_detected' ? 'refresh_reuse' : 'session_expired';
           const message =
             rotated.reason === 'reuse_detected' ? 'Refresh token reused' : 'Session expired';
-          if (rotated.reason === 'reuse_detected' && rotated.sessionId) {
-            await deps.sessions.revoke(rotated.sessionId);
-          }
           res.status(401).json({ error: { code, message } });
           return;
         }
 
-        const session = await deps.sessions.refresh(rotated.sessionId);
-        if (session === null) {
+        const staff = await findSessionStaffById(deps.pool, rotated.sessionId);
+        if (!staff) {
           clearAuthCookies(res);
           res.status(401).json(ERROR_SESSION_EXPIRED);
           return;
         }
 
-        const staffRecord = await findSessionStaff(rotated.sessionId);
-        if (!staffRecord) {
+        const extendedUntil = await deps.sessions.refresh(rotated.sessionId);
+        if (extendedUntil === null) {
           clearAuthCookies(res);
           res.status(401).json(ERROR_SESSION_EXPIRED);
           return;
         }
 
         const access = await issueAccessToken({
-          sub: staffRecord.userId,
+          sub: staff.userId,
           sid: rotated.sessionId,
-          stf: staffRecord.staffId,
-          vid: staffRecord.venueId,
-          rol: staffRecord.role,
-          amr: staffRecord.amr,
+          stf: staff.staffId,
+          vid: staff.venueId,
+          rol: staff.role,
+          amr: staff.amr,
         });
-        setAuthCookies(res, access, rotated.issued.token);
-        setCsrfCookie(res);
+        setAuthCookies(res, {
+          access,
+          refresh: rotated.issued.token,
+          csrf: randomToken(),
+        });
         res.status(204).end();
       } catch (error) {
         next(error);
@@ -308,8 +285,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
     requestContext(),
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
-        const cookies = parseCookies(req.headers.cookie);
-        const refreshToken = cookies.get(refreshSpec.name);
+        const refreshToken = parseCookies(req.headers.cookie).get(refreshSpec.name);
         if (refreshToken !== undefined && refreshToken !== '') {
           // Look the token up without consuming it: logout must not trip the
           // reuse detector for the client's next request.

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { DbPool } from '../../../src/db/pool.js';
 import {
   findSessionById,
+  findSessionStaffById,
   insertSession,
   revokeSession,
   touchSession,
@@ -168,5 +169,42 @@ describe('revokeSession', () => {
     await expect(revokeSession(makeFakePool(execute), baseSession.id, new Date())).resolves.toBe(
       false,
     );
+  });
+});
+
+describe('findSessionStaffById', () => {
+  const sessionId = '11111111-1111-4111-8111-111111111111';
+
+  it('joins the session to its active staff member, venue and role', async () => {
+    const execute = vi.fn().mockResolvedValue([
+      [
+        {
+          user_id: '22222222-2222-4222-8222-222222222222',
+          staff_id: '33333333-3333-4333-8333-333333333333',
+          venue_id: '44444444-4444-4444-8444-444444444444',
+          role_name: 'encargado',
+          auth_method: 'pin',
+        },
+      ],
+      [],
+    ]);
+
+    const found = await findSessionStaffById(makeFakePool(execute), sessionId);
+
+    expect(found).toEqual({
+      userId: '22222222-2222-4222-8222-222222222222',
+      staffId: '33333333-3333-4333-8333-333333333333',
+      venueId: '44444444-4444-4444-8444-444444444444',
+      role: 'encargado',
+      amr: 'pin',
+    });
+    const [sql, params] = execute.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain('sm.is_active = 1');
+    expect(params).toEqual([sessionId]);
+  });
+
+  it('returns null when the session has no active staff membership', async () => {
+    const execute = vi.fn().mockResolvedValue([[], []]);
+    expect(await findSessionStaffById(makeFakePool(execute), sessionId)).toBeNull();
   });
 });
