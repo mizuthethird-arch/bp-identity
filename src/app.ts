@@ -9,6 +9,7 @@ import type { AppLogger } from './logger.js';
 import type { DbPool } from './db/pool.js';
 import { pingDb } from './db/pool.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
+import { createLoginRouter } from './routes/staff-auth.js';
 
 export interface AppDeps {
   env: Env;
@@ -80,6 +81,8 @@ export function createApp({ env, logger, pool }: AppDeps): Express {
     const ready = await pingDb(pool);
     res.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'unavailable' });
   });
+
+  app.use(createLoginRouter(pool));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

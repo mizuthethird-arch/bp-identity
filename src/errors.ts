@@ -1,4 +1,12 @@
-export type ErrorCode = 'BAD_REQUEST' | 'NOT_FOUND' | 'PAYLOAD_TOO_LARGE' | 'INTERNAL';
+export type ErrorCode =
+  | 'BAD_REQUEST'
+  | 'NOT_FOUND'
+  | 'PAYLOAD_TOO_LARGE'
+  | 'INTERNAL'
+  | 'VALIDATION_ERROR'
+  | 'INVALID_CREDENTIALS'
+  | 'FORBIDDEN'
+  | 'RATE_LIMITED';
 
 export interface ErrorBody {
   error: { code: ErrorCode; message: string };
