@@ -1,0 +1,106 @@
+import type { ResultSetHeader, RowDataPacket } from 'mysql2';
+import type { DbPool } from '../../db/pool.js';
+
+export interface RefreshTokenRecord {
+  id: string;
+  sessionId: string;
+  familyId: string;
+  tokenHash: Buffer; // 32-byte SHA-256 of the opaque token
+  issuedAt: Date;
+  expiresAt: Date;
+  usedAt: Date | null;
+  revokedAt: Date | null;
+  replacedBy: string | null;
+}
+
+export interface NewRefreshToken {
+  id: string;
+  sessionId: string;
+  familyId: string;
+  tokenHash: Buffer;
+  issuedAt: Date;
+  expiresAt: Date;
+}
+
+interface RefreshTokenRow extends RowDataPacket {
+  id: string;
+  session_id: string;
+  family_id: string;
+  token_hash: Buffer;
+  issued_at: Date;
+  expires_at: Date;
+  used_at: Date | null;
+  revoked_at: Date | null;
+  replaced_by: string | null;
+}
+
+export async function insertRefreshToken(pool: DbPool, token: NewRefreshToken): Promise<void> {
+  await pool.execute(
+    `INSERT INTO identity_refresh_tokens
+       (id, session_id, family_id, token_hash, issued_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [token.id, token.sessionId, token.familyId, token.tokenHash, token.issuedAt, token.expiresAt],
+  );
+}
+
+export async function findRefreshTokenByHash(
+  pool: DbPool,
+  tokenHash: Buffer,
+): Promise<RefreshTokenRecord | null> {
+  const [rows] = await pool.query<RefreshTokenRow[]>(
+    `SELECT id, session_id, family_id, token_hash, issued_at, expires_at,
+            used_at, revoked_at, replaced_by
+       FROM identity_refresh_tokens
+      WHERE token_hash = ?
+      LIMIT 1`,
+    [tokenHash],
+  );
+
+  const row = rows[0];
+  if (!row) {
+    return null;
+  }
+
+  return {
+    id: row.id,
+    sessionId: row.session_id,
+    familyId: row.family_id,
+    tokenHash: row.token_hash,
+    issuedAt: row.issued_at,
+    expiresAt: row.expires_at,
+    usedAt: row.used_at ?? null,
+    revokedAt: row.revoked_at ?? null,
+    replacedBy: row.replaced_by ?? null,
+  };
+}
+
+export async function markRefreshTokenUsed(
+  pool: DbPool,
+  id: string,
+  at: Date,
+  replacedBy: string,
+): Promise<boolean> {
+  const [result] = await pool.execute<ResultSetHeader>(
+    `UPDATE identity_refresh_tokens
+        SET used_at = ?, replaced_by = ?
+      WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL`,
+    [at, replacedBy, id],
+  );
+
+  return result.affectedRows === 1;
+}
+
+export async function revokeRefreshFamily(
+  pool: DbPool,
+  familyId: string,
+  at: Date,
+): Promise<number> {
+  const [result] = await pool.execute<ResultSetHeader>(
+    `UPDATE identity_refresh_tokens
+        SET revoked_at = ?
+      WHERE family_id = ? AND revoked_at IS NULL`,
+    [at, familyId],
+  );
+
+  return result.affectedRows;
+}

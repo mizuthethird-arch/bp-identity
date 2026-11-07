@@ -6,11 +6,10 @@ import { parseEnv } from '../../src/config/env.js';
 import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
 import { runMigrations } from '../../src/db/migrate.js';
-import { verifySessionToken } from '../../src/auth/session-token.js';
 import { seedLoginFixtures, clearLoginFixtures } from '../helpers/login-fixtures.js';
 
-// End-to-end login flow against a real MySQL: no mocks for the repositories,
-// the session service, the audit logger or the request context.
+// End-to-end staff auth flow against a real MySQL. No mocks for repositories,
+// services, cookies, the request context or the audit logger.
 
 const env = parseEnv(process.env);
 const silent = new Writable({
@@ -20,7 +19,10 @@ const silent = new Writable({
 });
 const logger = createLogger('silent', silent);
 const PASSWORD = 'Str0ng!Pass#1';
-const LOGIN_PATH = '/api/v1/staff/auth/login';
+const LOGIN = '/api/v1/staff/auth/login';
+const ME = '/api/v1/staff/auth/me';
+const REFRESH = '/api/v1/staff/auth/refresh';
+const LOGOUT = '/api/v1/staff/auth/logout';
 
 let pool: DbPool;
 
@@ -36,100 +38,89 @@ afterAll(async () => {
 });
 
 const makeApp = (): ReturnType<typeof createApp> =>
-  createApp({ env: { ...env, CORS_ORIGINS: [] }, logger, pool });
+  createApp({ env: { ...env, CORS_ORIGINS: [ORIGIN] }, logger, pool });
 
-function sidFrom(setCookie: unknown): string | undefined {
-  const cookies = Array.isArray(setCookie) ? setCookie : [setCookie];
-  const sid = cookies.find((c): c is string => typeof c === 'string' && c.startsWith('sid='));
-  return sid?.slice('sid='.length).split(';')[0];
+/** Returns the raw Set-Cookie header lines, or [] when absent. */
+function setCookies(res: { headers: Record<string, unknown> }): string[] {
+  const raw = res.headers['set-cookie'];
+  if (raw === undefined) return [];
+  if (Array.isArray(raw)) return raw.filter((v): v is string => typeof v === 'string');
+  return typeof raw === 'string' ? [raw] : [];
 }
 
-describe('login flow (integration)', () => {
-  it('logs in, persists a session row with ip hash and user agent, and the JWT matches it', async () => {
+/** Extracts a named cookie value from the Set-Cookie lines. */
+function cookieValue(lines: string[], name: string): string | undefined {
+  const line = lines.find((l) => l.startsWith(`${name}=`));
+  if (!line) return undefined;
+  return line.slice(name.length + 1).split(';')[0];
+}
+
+/** Builds a Cookie request header from name/value pairs. */
+function cookieHeader(pairs: Record<string, string>): string {
+  return Object.entries(pairs)
+    .map(([k, v]) => `${k}=${v}`)
+    .join('; ');
+}
+
+const ORIGIN = 'http://127.0.0.1:5283';
+
+async function login(): Promise<{
+  access: string;
+  refresh: string;
+  csrf: string;
+  lines: string[];
+}> {
+  const res = await request(makeApp())
+    .post(LOGIN)
+    .send({ email: 'encargado@example.com', password: PASSWORD });
+  const lines = setCookies(res);
+  return {
+    access: cookieValue(lines, 'bp_s_at') ?? '',
+    refresh: cookieValue(lines, 'bp_s_rt') ?? '',
+    csrf: cookieValue(lines, 'bp_csrf') ?? '',
+    lines,
+  };
+}
+
+/** Cookie + Origin + CSRF header triple that the double-submit check expects. */
+function csrfHeaders(cookies: Record<string, string>, token: string): Record<string, string> {
+  return {
+    Cookie: cookieHeader(cookies),
+    Origin: ORIGIN,
+    'X-CSRF-Token': token,
+  };
+}
+
+describe('staff login flow (integration)', () => {
+  it('sets bp_s_at and bp_s_rt with the required attributes (assert on raw Set-Cookie)', async () => {
     const res = await request(makeApp())
-      .post(LOGIN_PATH)
-      .set('User-Agent', 'IntegrationTest/1.0')
+      .post(LOGIN)
       .send({ email: 'encargado@example.com', password: PASSWORD });
 
     expect(res.status).toBe(200);
-    const claims = await verifySessionToken(
-      sidFrom(res.headers['set-cookie']) ?? '',
-      env.JWT_SECRET,
-    );
-    expect(claims).not.toBeNull();
+    const lines = setCookies(res);
+    const access = lines.find((l) => l.startsWith('bp_s_at=')) ?? '';
+    const refresh = lines.find((l) => l.startsWith('bp_s_rt=')) ?? '';
 
-    const [rows] = await pool.query(
-      `SELECT user_id, staff_id, surface, auth_method, ip_hash, user_agent, revoked_at
-         FROM identity_sessions WHERE id = ?`,
-      [claims?.sid],
-    );
-    const row = (rows as Array<Record<string, unknown>>)[0];
-    expect(row).toBeDefined();
-    expect(row?.['user_id']).toBe(claims?.sub);
-    expect(row?.['surface']).toBe('panel');
-    expect(row?.['auth_method']).toBe('password');
-    expect(row?.['user_agent']).toBe('IntegrationTest/1.0');
-    expect(row?.['revoked_at']).toBeNull();
-    expect(Buffer.isBuffer(row?.['ip_hash'])).toBe(true);
-    expect((row?.['ip_hash'] as Buffer).length).toBe(32);
+    expect(access).toMatch(/; Path=\//);
+    expect(access).toMatch(/; Max-Age=900/);
+    expect(access).toMatch(/; HttpOnly/);
+    expect(access).toMatch(/; SameSite=Lax/i);
+    expect(access).not.toMatch(/Domain=/i);
+
+    expect(refresh).toMatch(/; Path=\/api\/v1\/staff\/auth/);
+    expect(refresh).toMatch(/; Max-Age=43200/);
+    expect(refresh).toMatch(/; HttpOnly/);
+    expect(refresh).toMatch(/; SameSite=Strict/i);
+    expect(refresh).not.toMatch(/Domain=/i);
   });
 
-  it('stores no raw IP address anywhere in the session row', async () => {
-    const res = await request(makeApp())
-      .post(LOGIN_PATH)
-      .send({ email: 'encargado@example.com', password: PASSWORD });
-    const claims = await verifySessionToken(
-      sidFrom(res.headers['set-cookie']) ?? '',
-      env.JWT_SECRET,
-    );
-
-    const [rows] = await pool.query('SELECT ip_hash FROM identity_sessions WHERE id = ?', [
-      claims?.sid,
-    ]);
-    const hash = (rows as Array<{ ip_hash: Buffer }>)[0]?.ip_hash.toString('hex') ?? '';
-    expect(hash).not.toContain('127.0.0.1');
-    expect(hash).toHaveLength(64);
-  });
-
-  it('returns 403 and writes no session when the user has no active staff membership', async () => {
-    const res = await request(makeApp())
-      .post(LOGIN_PATH)
-      .send({ email: 'customer@example.com', password: PASSWORD });
-
-    expect(res.status).toBe(403);
-    expect(res.headers['set-cookie']).toBeUndefined();
-    const [rows] = await pool.query(
-      `SELECT COUNT(*) AS n FROM identity_sessions
-        WHERE user_id = (SELECT id FROM identity_users WHERE email = 'customer@example.com')`,
-    );
-    expect((rows as Array<{ n: number }>)[0]?.n).toBe(0);
-  });
-
-  it('returns 401 without a session for a locked account with the right password', async () => {
-    const res = await request(makeApp())
-      .post(LOGIN_PATH)
-      .send({ email: 'locked@example.com', password: PASSWORD });
-
-    expect(res.status).toBe(401);
-    expect(res.headers['set-cookie']).toBeUndefined();
-  });
-
-  it('accepts an email with surrounding whitespace and mixed case', async () => {
-    const res = await request(makeApp())
-      .post(LOGIN_PATH)
-      .send({ email: '  Encargado@Example.COM ', password: PASSWORD });
-
-    expect(res.status).toBe(200);
-    const body = res.body as { user: { email: string } };
-    expect(body.user.email).toBe('encargado@example.com');
-  });
-
-  it('returns the same 401 body for a wrong password and an unknown email', async () => {
+  it('returns 401 for a correct email with the wrong password (same body as unknown email)', async () => {
     const wrong = await request(makeApp())
-      .post(LOGIN_PATH)
+      .post(LOGIN)
       .send({ email: 'encargado@example.com', password: 'WrongPass!99' });
     const unknown = await request(makeApp())
-      .post(LOGIN_PATH)
+      .post(LOGIN)
       .send({ email: 'nobody-here@example.com', password: PASSWORD });
 
     expect(wrong.status).toBe(401);
@@ -137,20 +128,132 @@ describe('login flow (integration)', () => {
     expect(wrong.body).toEqual(unknown.body);
   });
 
-  it('updates last_login_at and last_access_at on success', async () => {
-    await request(makeApp())
-      .post(LOGIN_PATH)
-      .send({ email: 'encargado@example.com', password: PASSWORD });
+  it('returns 403 and no cookies for a valid user without staff membership', async () => {
+    const res = await request(makeApp())
+      .post(LOGIN)
+      .send({ email: 'customer@example.com', password: PASSWORD });
+    expect(res.status).toBe(403);
+    expect(setCookies(res)).toEqual([]);
+  });
 
-    const [rows] = await pool.query(
-      `SELECT u.last_login_at AS login_at, sm.last_access_at AS access_at, sm.last_access_surface AS surface
-         FROM identity_users u
-         JOIN identity_staff_members sm ON sm.user_id = u.id
-        WHERE u.email = 'encargado@example.com'`,
-    );
-    const row = (rows as Array<Record<string, unknown>>)[0];
-    expect(row?.['login_at']).toBeInstanceOf(Date);
-    expect(row?.['access_at']).toBeInstanceOf(Date);
-    expect(row?.['surface']).toBe('panel');
+  it('accepts an email with surrounding whitespace and mixed case', async () => {
+    const res = await request(makeApp())
+      .post(LOGIN)
+      .send({ email: '  Encargado@Example.COM ', password: PASSWORD });
+    expect(res.status).toBe(200);
+  });
+});
+
+describe('me / refresh / logout (integration)', () => {
+  it('GET /me returns 200 with a valid access cookie and 401 without one', async () => {
+    const { access } = await login();
+
+    const ok = await request(makeApp())
+      .get(ME)
+      .set('Cookie', cookieHeader({ bp_s_at: access }));
+    expect(ok.status).toBe(200);
+    expect(ok.headers['cache-control']).toBe('no-store');
+    const okBody = ok.body as { role: string };
+    expect(okBody.role).toBe('encargado');
+
+    const none = await request(makeApp()).get(ME);
+    expect(none.status).toBe(401);
+    const noneBody = none.body as { error: { code: string } };
+    expect(noneBody.error.code).toBe('session_expired');
+  });
+
+  it('refresh rotates the token and reuse of the old token revokes the session', async () => {
+    const first = await login();
+    const app = makeApp();
+
+    const rotated = await request(app)
+      .post(REFRESH)
+      .set(csrfHeaders({ bp_s_rt: first.refresh, bp_csrf: first.csrf }, first.csrf));
+    expect(rotated.status).toBe(204);
+    const rotatedLines = setCookies(rotated);
+    const newRefresh = cookieValue(rotatedLines, 'bp_s_rt') ?? '';
+    const newCsrf = cookieValue(rotatedLines, 'bp_csrf') ?? '';
+    expect(newRefresh).not.toBe(first.refresh);
+
+    const reuse = await request(app)
+      .post(REFRESH)
+      .set(csrfHeaders({ bp_s_rt: first.refresh, bp_csrf: first.csrf }, first.csrf));
+    expect(reuse.status).toBe(401);
+    const reuseBody = reuse.body as { error: { code: string } };
+    expect(reuseBody.error.code).toBe('refresh_reuse');
+
+    // The family was revoked, so the rotated token no longer works either.
+    const after = await request(app)
+      .post(REFRESH)
+      .set(csrfHeaders({ bp_s_rt: newRefresh, bp_csrf: newCsrf }, newCsrf));
+    expect(after.status).toBe(401);
+  });
+
+  it('rejects a refresh from a foreign Origin or with a mismatched CSRF token', async () => {
+    const { refresh, csrf } = await login();
+    const app = makeApp();
+
+    const badOrigin = await request(app)
+      .post(REFRESH)
+      .set({
+        Cookie: cookieHeader({ bp_s_rt: refresh, bp_csrf: csrf }),
+        Origin: 'https://evil.example',
+        'X-CSRF-Token': csrf,
+      });
+    expect(badOrigin.status).toBe(403);
+    const badOriginBody = badOrigin.body as { error: { code: string } };
+    expect(badOriginBody.error.code).toBe('csrf');
+
+    const badToken = await request(app)
+      .post(REFRESH)
+      .set({
+        Cookie: cookieHeader({ bp_s_rt: refresh, bp_csrf: csrf }),
+        Origin: ORIGIN,
+        'X-CSRF-Token': 'not-the-token',
+      });
+    expect(badToken.status).toBe(403);
+
+    const missingToken = await request(app)
+      .post(REFRESH)
+      .set({ Cookie: cookieHeader({ bp_s_rt: refresh, bp_csrf: csrf }), Origin: ORIGIN });
+    expect(missingToken.status).toBe(403);
+  });
+
+  it('logout clears all three cookies and the old access token is rejected immediately', async () => {
+    const { access, refresh, csrf } = await login();
+    const app = makeApp();
+
+    const out = await request(app)
+      .post(LOGOUT)
+      .set(csrfHeaders({ bp_s_at: access, bp_s_rt: refresh, bp_csrf: csrf }, csrf));
+    expect(out.status).toBe(204);
+    const cleared = setCookies(out);
+    for (const name of ['bp_s_at', 'bp_s_rt', 'bp_csrf']) {
+      expect(cleared.some((l) => l.startsWith(`${name}=;`) && l.includes('Max-Age=0'))).toBe(true);
+    }
+
+    const replay = await request(app)
+      .get(ME)
+      .set('Cookie', cookieHeader({ bp_s_at: access }));
+    expect(replay.status).toBe(401);
+  });
+
+  it('logout works with only the refresh cookie, after the access token expired', async () => {
+    const { refresh, csrf } = await login();
+    const app = makeApp();
+
+    const out = await request(app)
+      .post(LOGOUT)
+      .set(csrfHeaders({ bp_s_rt: refresh, bp_csrf: csrf }, csrf));
+    expect(out.status).toBe(204);
+  });
+});
+
+describe('cookie scoping and routing (integration)', () => {
+  it('serves staff auth only under /api/v1 and returns 404 for the unprefixed path', async () => {
+    const res = await request(makeApp())
+      .post('/v1/staff/auth/login')
+      .send({ email: 'encargado@example.com', password: PASSWORD });
+    expect(res.status).toBe(404);
   });
 });

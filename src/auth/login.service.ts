@@ -22,7 +22,7 @@ export interface LoginContext {
 }
 
 export type LoginResult =
-  | { ok: true; user: LoginUser; staff: LoginStaff; sessionToken: string }
+  | { ok: true; user: LoginUser; staff: LoginStaff; sessionId: string }
   | { ok: false; error: LoginError };
 
 export interface LoginUser {
@@ -103,8 +103,6 @@ export async function loginStaff(
   const created = await sessions.create({
     userId: user.id,
     staffId: staff.id,
-    venueId: staff.venueId,
-    role: staff.roleName,
     ipHash: context.ipHash,
     userAgent: context.userAgent,
   });
@@ -121,7 +119,7 @@ export async function loginStaff(
 
   return {
     ok: true,
-    sessionToken: created.token,
+    sessionId: created.sessionId,
     user: toLoginUser(user),
     staff: toLoginStaff(staff),
   };

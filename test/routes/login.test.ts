@@ -5,13 +5,31 @@ import { createApp } from '../../src/app.js';
 import { parseEnv } from '../../src/config/env.js';
 import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
-import { verifySessionToken } from '../../src/auth/session-token.js';
+import { verifyStaffAccessToken, type SigningKey } from '../../src/auth/staff-token.js';
+import { importSigningKey } from '../../src/auth/signing-keys.js';
 import { runMigrations } from '../../src/db/migrate.js';
 import { seedLoginFixtures, clearLoginFixtures } from '../helpers/login-fixtures.js';
 
 // ─── setup ──────────────────────────────────────────────────────────────────
 
 const env = parseEnv(process.env);
+
+function staffTokenConfig(): {
+  keys: ReadonlyArray<SigningKey>;
+  activeKid: string;
+  issuer: string;
+  audience: string;
+  clockSkewSeconds: number;
+} {
+  return {
+    keys: env.signingKeys.map(importSigningKey),
+    activeKid: env.JWT_ACTIVE_KID,
+    issuer: env.JWT_ISSUER,
+    audience: env.JWT_AUDIENCE_STAFF,
+    clockSkewSeconds: env.JWT_CLOCK_SKEW_SECONDS,
+  };
+}
+
 const silent = new Writable({
   write: (_c, _e, cb) => {
     cb();
@@ -72,10 +90,14 @@ describe('POST /v1/staff/auth/login — happy path', () => {
       : typeof rawCookies === 'string'
         ? [rawCookies]
         : [];
-    const sid = cookieArr.find((c) => c.startsWith('sid='));
-    expect(sid).toBeDefined();
-    expect(sid).toMatch(/HttpOnly/i);
-    expect(sid).toMatch(/SameSite=Strict/i);
+    const access = cookieArr.find((c) => c.startsWith('bp_s_at='));
+    expect(access).toBeDefined();
+    expect(access).toMatch(/HttpOnly/i);
+    expect(access).toMatch(/SameSite=Lax/i);
+    const refresh = cookieArr.find((c) => c.startsWith('bp_s_rt='));
+    expect(refresh).toBeDefined();
+    expect(refresh).toMatch(/SameSite=Strict/i);
+    expect(refresh).toMatch(/Path=\/api\/v1\/staff\/auth/);
   });
 
   it('updates last_login_at on the user row', async () => {
@@ -233,39 +255,43 @@ describe('POST /v1/staff/auth/login — rate limit [SEC]', () => {
 
 // ─── JWT session cookie ──────────────────────────────────────────────────────
 
-function sidCookieValue(setCookie: unknown): string | undefined {
+const SESSION_COOKIE_TRACE = 'bp_s_at';
+
+function accessCookieValue(setCookie: unknown): string | undefined {
   const cookies = Array.isArray(setCookie) ? setCookie : [setCookie];
-  const sid = cookies.find((c): c is string => typeof c === 'string' && c.startsWith('sid='));
-  return sid?.slice('sid='.length).split(';')[0];
+  const line = cookies.find(
+    (c): c is string => typeof c === 'string' && c.startsWith(`${SESSION_COOKIE_TRACE}=`),
+  );
+  return line?.slice(SESSION_COOKIE_TRACE.length + 1).split(';')[0];
 }
 
-describe('POST /v1/staff/auth/login — JWT session [SEC]', () => {
-  it('sets a sid cookie that is a JWT verifiable with JWT_SECRET', async () => {
+describe('POST /api/v1/staff/auth/login — access token [SEC]', () => {
+  it('sets bp_s_at as an ES256 JWT verifiable with the active signing key', async () => {
     const res = await request(makeApp())
       .post('/api/v1/staff/auth/login')
       .send({ email: 'encargado@example.com', password: 'Str0ng!Pass#1' });
-    const token = sidCookieValue(res.headers['set-cookie']);
+    const token = accessCookieValue(res.headers['set-cookie']);
 
     expect(token).toBeDefined();
     expect(token?.split('.')).toHaveLength(3);
-    const claims = await verifySessionToken(token ?? '', env.JWT_SECRET);
+    const claims = await verifyStaffAccessToken(token ?? '', staffTokenConfig());
     expect(claims).not.toBeNull();
-    expect(claims).toMatchObject({ surface: 'panel', role: 'encargado' });
+    expect(claims).toMatchObject({ rol: 'encargado' });
   });
 
-  it('JWT claims match the persisted session row and the authenticated user', async () => {
+  it('access claims match the persisted session row and the authenticated user', async () => {
     const res = await request(makeApp())
       .post('/api/v1/staff/auth/login')
       .send({ email: 'encargado@example.com', password: 'Str0ng!Pass#1' });
-    const claims = await verifySessionToken(
-      sidCookieValue(res.headers['set-cookie']) ?? '',
-      env.JWT_SECRET,
+    const claims = await verifyStaffAccessToken(
+      accessCookieValue(res.headers['set-cookie']) ?? '',
+      staffTokenConfig(),
     );
     const body = loginBody(res.body);
 
     expect(claims?.sub).toBe(body.user.id);
-    expect(claims?.staffId).toBe(body.staff.id);
-    expect(claims?.venueId).toBe(body.staff.venueId);
+    expect(claims?.stf).toBe(body.staff.id);
+    expect(claims?.vid).toBe(body.staff.venueId);
 
     const [rows] = await pool.query(
       'SELECT id, user_id, staff_id, expires_at FROM identity_sessions WHERE id = ?',
@@ -276,13 +302,13 @@ describe('POST /v1/staff/auth/login — JWT session [SEC]', () => {
     expect(row?.staff_id).toBe(body.staff.id);
   });
 
-  it('a token signed with another secret is not accepted', async () => {
+  it('a token signed with another key is not accepted', async () => {
     const res = await request(makeApp())
       .post('/api/v1/staff/auth/login')
       .send({ email: 'encargado@example.com', password: 'Str0ng!Pass#1' });
-    const claims = await verifySessionToken(
-      sidCookieValue(res.headers['set-cookie']) ?? '',
-      'z'.repeat(48),
+    const claims = await verifyStaffAccessToken(
+      accessCookieValue(res.headers['set-cookie']) ?? '',
+      { ...staffTokenConfig(), keys: [] },
     );
     expect(claims).toBeNull();
   });

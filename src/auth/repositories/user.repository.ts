@@ -47,6 +47,19 @@ export async function findActiveUserByEmail(
   return row ? toUserRecord(row) : null;
 }
 
+export async function findUserById(pool: DbPool, id: string): Promise<UserRecord | null> {
+  const [rows] = await pool.query<UserRow[]>(
+    `SELECT id, email, password_hash, display_name, is_locked
+       FROM identity_users
+      WHERE id = ? AND deleted_at IS NULL
+      LIMIT 1`,
+    [id],
+  );
+
+  const row = rows[0];
+  return row ? toUserRecord(row) : null;
+}
+
 export async function markLastLogin(pool: DbPool, userId: string, at: Date): Promise<void> {
   await pool.execute(
     `UPDATE identity_users

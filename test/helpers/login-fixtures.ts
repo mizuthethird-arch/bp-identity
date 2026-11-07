@@ -59,6 +59,9 @@ export async function seedLoginFixtures(pool: DbPool): Promise<void> {
 }
 
 export async function clearLoginFixtures(pool: DbPool): Promise<void> {
+  await pool.query(`DELETE FROM identity_refresh_tokens WHERE session_id IN
+    (SELECT id FROM identity_sessions WHERE user_id IN
+      (SELECT id FROM identity_users WHERE email LIKE '%@example.com'))`);
   await pool.query(`DELETE FROM identity_sessions WHERE user_id IN
     (SELECT id FROM identity_users WHERE email LIKE '%@example.com')`);
   await pool.query(

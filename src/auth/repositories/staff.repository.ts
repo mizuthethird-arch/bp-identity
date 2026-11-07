@@ -46,6 +46,20 @@ export async function findActiveStaffByUserId(
   return row ? toStaffRecord(row) : null;
 }
 
+export async function findStaffById(pool: DbPool, staffId: string): Promise<StaffRecord | null> {
+  const [rows] = await pool.query<StaffRow[]>(
+    `SELECT sm.id, sm.user_id, sm.venue_id, r.name AS role_name
+       FROM identity_staff_members sm
+       JOIN identity_roles r ON r.id = sm.role_id
+      WHERE sm.id = ? AND sm.is_active = 1
+      LIMIT 1`,
+    [staffId],
+  );
+
+  const row = rows[0];
+  return row ? toStaffRecord(row) : null;
+}
+
 export async function markStaffAccess(
   pool: DbPool,
   staffId: string,

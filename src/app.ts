@@ -9,9 +9,12 @@ import type { AppLogger } from './logger.js';
 import type { DbPool } from './db/pool.js';
 import { pingDb } from './db/pool.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
-import { createLoginRouter } from './routes/staff-auth.js';
+import { createStaffAuthRouter } from './routes/staff-auth.js';
 import { createSessionService } from './auth/session.service.js';
+import { createRefreshTokenService } from './auth/refresh-token.service.js';
+import { createPermissionCache } from './auth/permissions.js';
 import { createAuditLogger } from './audit/audit-logger.js';
+import { importSigningKey } from './auth/signing-keys.js';
 
 export interface AppDeps {
   env: Env;
@@ -93,11 +96,29 @@ export function createApp({ env, logger, pool }: AppDeps): Express {
       );
   });
 
+  const permissionCache = createPermissionCache({ pool });
+
   app.use(
-    createLoginRouter({
+    createStaffAuthRouter({
       pool,
-      sessions: createSessionService({ pool, jwtSecret: env.JWT_SECRET }),
+      sessions: createSessionService({
+        pool,
+        sessionTtlSeconds: env.STAFF_REFRESH_TTL_SECONDS,
+      }),
+      refreshTokens: createRefreshTokenService({ pool }),
       audit: createAuditLogger(logger),
+      cookies: { prefix: env.COOKIE_NAME_PREFIX, secure: env.COOKIE_SECURE },
+      signing: {
+        keys: env.signingKeys.map(importSigningKey),
+        activeKid: env.JWT_ACTIVE_KID,
+        issuer: env.JWT_ISSUER,
+        audience: env.JWT_AUDIENCE_STAFF,
+        clockSkewSeconds: env.JWT_CLOCK_SKEW_SECONDS,
+      },
+      accessTtlSeconds: env.STAFF_ACCESS_TTL_SECONDS,
+      refreshTtlSeconds: env.STAFF_REFRESH_TTL_SECONDS,
+      csrfAllowedOrigins: allowedOrigins,
+      permissionsForRole: (roleName: string) => permissionCache.get(roleName),
     }),
   );
 
