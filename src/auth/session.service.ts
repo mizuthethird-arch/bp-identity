@@ -1,0 +1,105 @@
+import { randomUUID } from 'node:crypto';
+import type { DbPool } from '../db/pool.js';
+import {
+  findSessionById,
+  insertSession,
+  revokeSession,
+  touchSession,
+  type SessionAuthMethod,
+  type SessionRecord,
+} from './repositories/session.repository.js';
+import { findStaffById } from './repositories/staff.repository.js';
+
+export interface SessionServiceDeps {
+  pool: DbPool;
+  /** Lifetime of a panel session row, in seconds. */
+  sessionTtlSeconds: number;
+  now?: () => Date;
+  newId?: () => string;
+}
+
+export interface CreateSessionInput {
+  userId: string;
+  staffId: string;
+  ipHash: Buffer | null;
+  userAgent: string | null;
+  authMethod?: SessionAuthMethod;
+}
+
+export interface CreatedSession {
+  sessionId: string;
+  expiresAt: Date;
+}
+
+export interface SessionService {
+  create(input: CreateSessionInput): Promise<CreatedSession>;
+  findActive(sessionId: string): Promise<SessionRecord | null>;
+  refresh(sessionId: string): Promise<Date | null>;
+  revoke(sessionId: string): Promise<boolean>;
+  isActive(sessionId: string, staffId: string): Promise<boolean>;
+}
+
+export function createSessionService(deps: SessionServiceDeps): SessionService {
+  const { pool } = deps;
+  const now = deps.now ?? (() => new Date());
+  const newId = deps.newId ?? randomUUID;
+  const ttlMs = deps.sessionTtlSeconds * 1000;
+
+  const findActive = async (sessionId: string): Promise<SessionRecord | null> => {
+    const session = await findSessionById(pool, sessionId);
+    if (!session) return null;
+    if (session.revokedAt !== null) return null;
+    if (session.expiresAt.getTime() <= now().getTime()) return null;
+    return session;
+  };
+
+  return {
+    async create(input) {
+      const sessionId = newId();
+      const issuedAt = now();
+      const expiresAt = new Date(issuedAt.getTime() + ttlMs);
+
+      await insertSession(pool, {
+        id: sessionId,
+        userId: input.userId,
+        staffId: input.staffId,
+        surface: 'panel',
+        authMethod: input.authMethod ?? 'password',
+        expiresAt,
+        lastSeenAt: issuedAt,
+        ipHash: input.ipHash,
+        userAgent: input.userAgent,
+      });
+
+      return { sessionId, expiresAt };
+    },
+
+    findActive,
+
+    async refresh(sessionId) {
+      const session = await findSessionById(pool, sessionId);
+      if (!session || session.revokedAt !== null) return null;
+
+      const current = now();
+      const expiresAt = new Date(current.getTime() + ttlMs);
+      await touchSession(pool, sessionId, current, expiresAt);
+      return expiresAt;
+    },
+
+    async revoke(sessionId) {
+      return revokeSession(pool, sessionId, now());
+    },
+
+    /**
+     * Per-request liveness check: the session row must be active and still belong
+     * to the same, still-active staff member.
+     */
+    async isActive(sessionId, staffId) {
+      const session = await findActive(sessionId);
+      if (!session || session.staffId !== staffId) return false;
+
+      const staff = await findStaffById(pool, staffId);
+      return staff !== null;
+    },
+  };
+}

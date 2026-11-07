@@ -1,14 +1,57 @@
 import { describe, expect, it } from 'vitest';
 import { parseEnv } from '../../src/config/env.js';
 
+const signingKey = {
+  kid: 'k1',
+  kty: 'EC',
+  crv: 'P-256',
+  x: 'x-public-coordinate',
+  y: 'y-public-coordinate',
+  d: 'private-d-value-do-not-leak',
+};
+
 const validSource = {
   DB_HOST: 'db',
   DB_USER: 'app',
   DB_PASSWORD: 'super-secret-value',
   DB_NAME: 'dashboard',
+  JWT_SECRET: 'j'.repeat(32),
+  JWT_SIGNING_KEYS: JSON.stringify([signingKey]),
+  JWT_ACTIVE_KID: 'k1',
 };
 
+function withKeys(keys: unknown[]): Record<string, string> {
+  return { ...validSource, JWT_SIGNING_KEYS: JSON.stringify(keys) };
+}
+
+function errorMessageOf(run: () => unknown): string {
+  try {
+    run();
+  } catch (error) {
+    return error instanceof Error ? error.message : '';
+  }
+  throw new Error('expected parseEnv to throw');
+}
+
 describe('parseEnv', () => {
+  it('requires a JWT_SECRET of at least 32 characters', () => {
+    const { JWT_SECRET: _omit, ...rest } = validSource;
+    expect(() => parseEnv(rest)).toThrow(/JWT_SECRET/);
+    expect(() => parseEnv({ ...validSource, JWT_SECRET: 'short' })).toThrow(/JWT_SECRET/);
+  });
+
+  it('never echoes the JWT_SECRET value in the error message', () => {
+    const leaked = 'leaky-short';
+    try {
+      parseEnv({ ...validSource, JWT_SECRET: leaked, DB_PORT: 'nope' });
+      expect.fail('expected parseEnv to throw');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      expect(message).toContain('JWT_SECRET');
+      expect(message).not.toContain(leaked);
+    }
+  });
+
   it('applies defaults for optional variables', () => {
     const env = parseEnv(validSource);
     expect(env.NODE_ENV).toBe('development');
@@ -53,5 +96,183 @@ describe('parseEnv', () => {
 
   it('rejects an unknown NODE_ENV value', () => {
     expect(() => parseEnv({ ...validSource, NODE_ENV: 'staging' })).toThrow(/NODE_ENV/);
+  });
+
+  describe('JWT and staff session configuration', () => {
+    it('requires JWT_SIGNING_KEYS and JWT_ACTIVE_KID', () => {
+      const { JWT_SIGNING_KEYS: _keys, ...noKeys } = validSource;
+      expect(() => parseEnv(noKeys)).toThrow(/JWT_SIGNING_KEYS/);
+      const { JWT_ACTIVE_KID: _kid, ...noKid } = validSource;
+      expect(() => parseEnv(noKid)).toThrow(/JWT_ACTIVE_KID/);
+    });
+
+    it('parses the signing keys into a signingKeys list', () => {
+      const env = parseEnv(validSource);
+      expect(env.signingKeys).toEqual([signingKey]);
+      expect(env.JWT_ACTIVE_KID).toBe('k1');
+    });
+
+    it('applies defaults for JWT, staff TTL and cookie variables', () => {
+      const env = parseEnv(validSource);
+      expect(env.JWT_ISSUER).toBe('bar-praza-api');
+      expect(env.JWT_AUDIENCE_STAFF).toBe('staff');
+      expect(env.JWT_CLOCK_SKEW_SECONDS).toBe(30);
+      expect(env.STAFF_ACCESS_TTL_SECONDS).toBe(900);
+      expect(env.STAFF_REFRESH_TTL_SECONDS).toBe(43200);
+      expect(env.STAFF_REMEMBERED_REFRESH_TTL_SECONDS).toBe(2592000);
+      expect(env.COOKIE_SECURE).toBe(true);
+      expect(env.COOKIE_NAME_PREFIX).toBe('');
+      expect(env.CSRF_ALLOWED_ORIGINS).toEqual([]);
+    });
+
+    it('defaults COOKIE_NAME_PREFIX to __Host- in production', () => {
+      const env = parseEnv({ ...validSource, NODE_ENV: 'production' });
+      expect(env.COOKIE_NAME_PREFIX).toBe('__Host-');
+    });
+
+    it('parses overridden JWT, TTL and cookie values', () => {
+      const env = parseEnv({
+        ...validSource,
+        JWT_ISSUER: 'issuer-x',
+        JWT_AUDIENCE_STAFF: 'staff-x',
+        JWT_CLOCK_SKEW_SECONDS: '0',
+        STAFF_ACCESS_TTL_SECONDS: '60',
+        STAFF_REFRESH_TTL_SECONDS: '300',
+        STAFF_REMEMBERED_REFRESH_TTL_SECONDS: '7776000',
+        COOKIE_NAME_PREFIX: '__Host-',
+        CSRF_ALLOWED_ORIGINS: 'https://a.example, https://b.example ,',
+      });
+      expect(env.COOKIE_NAME_PREFIX).toBe('__Host-');
+      expect(env.COOKIE_SECURE).toBe(true);
+      expect(env.JWT_ISSUER).toBe('issuer-x');
+      expect(env.JWT_AUDIENCE_STAFF).toBe('staff-x');
+      expect(env.JWT_CLOCK_SKEW_SECONDS).toBe(0);
+      expect(env.STAFF_ACCESS_TTL_SECONDS).toBe(60);
+      expect(env.STAFF_REFRESH_TTL_SECONDS).toBe(300);
+      expect(env.STAFF_REMEMBERED_REFRESH_TTL_SECONDS).toBe(7776000);
+    });
+
+    it('rejects out-of-range TTL and clock skew values', () => {
+      expect(() => parseEnv({ ...validSource, JWT_CLOCK_SKEW_SECONDS: '121' })).toThrow(
+        /JWT_CLOCK_SKEW_SECONDS/,
+      );
+      expect(() => parseEnv({ ...validSource, STAFF_ACCESS_TTL_SECONDS: '59' })).toThrow(
+        /STAFF_ACCESS_TTL_SECONDS/,
+      );
+      expect(() => parseEnv({ ...validSource, STAFF_ACCESS_TTL_SECONDS: '3601' })).toThrow(
+        /STAFF_ACCESS_TTL_SECONDS/,
+      );
+      expect(() => parseEnv({ ...validSource, STAFF_REFRESH_TTL_SECONDS: '299' })).toThrow(
+        /STAFF_REFRESH_TTL_SECONDS/,
+      );
+      expect(() =>
+        parseEnv({ ...validSource, STAFF_REMEMBERED_REFRESH_TTL_SECONDS: '7776001' }),
+      ).toThrow(/STAFF_REMEMBERED_REFRESH_TTL_SECONDS/);
+    });
+
+    it('rejects a non-integer TTL', () => {
+      expect(() => parseEnv({ ...validSource, STAFF_ACCESS_TTL_SECONDS: '900.5' })).toThrow(
+        /STAFF_ACCESS_TTL_SECONDS/,
+      );
+    });
+
+    it('rejects an invalid JWK entry', () => {
+      const missingD = { ...signingKey, d: undefined };
+      expect(() => parseEnv(withKeys([missingD]))).toThrow(/JWT_SIGNING_KEYS/);
+      expect(() => parseEnv(withKeys([{ ...signingKey, kty: 'RSA' }]))).toThrow(/JWT_SIGNING_KEYS/);
+      expect(() => parseEnv(withKeys([{ ...signingKey, crv: 'P-384' }]))).toThrow(
+        /JWT_SIGNING_KEYS/,
+      );
+      expect(() => parseEnv(withKeys([]))).toThrow(/JWT_SIGNING_KEYS/);
+    });
+
+    it('rejects JWT_SIGNING_KEYS that is not valid JSON', () => {
+      expect(() => parseEnv({ ...validSource, JWT_SIGNING_KEYS: '[{"kid":' })).toThrow(
+        /JWT_SIGNING_KEYS/,
+      );
+    });
+
+    it('rejects duplicate kid values', () => {
+      expect(() =>
+        parseEnv(withKeys([signingKey, { ...signingKey, x: 'other-x', y: 'other-y' }])),
+      ).toThrow(/JWT_SIGNING_KEYS/);
+    });
+
+    it('rejects an active kid that is not in the key list', () => {
+      expect(() => parseEnv({ ...validSource, JWT_ACTIVE_KID: 'missing' })).toThrow(
+        /JWT_ACTIVE_KID/,
+      );
+    });
+
+    it('never echoes key material or secrets in error messages', () => {
+      const secretD = 'private-d-value-do-not-leak-2';
+      const messages = [
+        errorMessageOf(() =>
+          parseEnv({
+            ...validSource,
+            JWT_SIGNING_KEYS: `[{"kid":"k1","d":"${secretD}"`,
+          }),
+        ),
+        errorMessageOf(() => parseEnv(withKeys([{ ...signingKey, d: secretD, kty: 'RSA' }]))),
+        errorMessageOf(() =>
+          parseEnv({
+            ...validSource,
+            JWT_ACTIVE_KID: 'missing',
+            DB_PASSWORD: 'super-secret-value',
+          }),
+        ),
+      ];
+      for (const message of messages) {
+        expect(message).not.toContain(secretD);
+        expect(message).not.toContain(signingKey.x);
+        expect(message).not.toContain('super-secret-value');
+        expect(message).toContain('JWT_');
+      }
+    });
+
+    it('rejects COOKIE_SECURE=false in production and names only COOKIE_SECURE', () => {
+      const message = errorMessageOf(() =>
+        parseEnv({ ...validSource, NODE_ENV: 'production', COOKIE_SECURE: 'false' }),
+      );
+      expect(message).toContain('COOKIE_SECURE');
+      expect(message).not.toContain('COOKIE_NAME_PREFIX');
+      expect(message).not.toContain('super-secret-value');
+    });
+
+    it('accepts COOKIE_SECURE=false outside production', () => {
+      const env = parseEnv({ ...validSource, COOKIE_SECURE: 'false' });
+      expect(env.COOKIE_SECURE).toBe(false);
+    });
+
+    it('rejects a __Host- prefix without COOKIE_SECURE', () => {
+      const message = errorMessageOf(() =>
+        parseEnv({ ...validSource, COOKIE_NAME_PREFIX: '__Host-', COOKIE_SECURE: 'false' }),
+      );
+      expect(message).toContain('COOKIE_NAME_PREFIX');
+    });
+
+    it('accepts only the booleans true and false for COOKIE_SECURE', () => {
+      for (const value of ['1', '0', 'yes', 'TRUE', '']) {
+        expect(() => parseEnv({ ...validSource, COOKIE_SECURE: value })).toThrow(/COOKIE_SECURE/);
+      }
+      expect(parseEnv({ ...validSource, COOKIE_SECURE: 'true' }).COOKIE_SECURE).toBe(true);
+    });
+
+    it('accepts only the enum values for COOKIE_NAME_PREFIX', () => {
+      expect(() => parseEnv({ ...validSource, COOKIE_NAME_PREFIX: '__host-' })).toThrow(
+        /COOKIE_NAME_PREFIX/,
+      );
+      expect(() => parseEnv({ ...validSource, COOKIE_NAME_PREFIX: 'bp_' })).toThrow(
+        /COOKIE_NAME_PREFIX/,
+      );
+    });
+
+    it('splits CSRF_ALLOWED_ORIGINS like CORS_ORIGINS', () => {
+      const env = parseEnv({
+        ...validSource,
+        CSRF_ALLOWED_ORIGINS: ' https://a.example ,, https://b.example',
+      });
+      expect(env.CSRF_ALLOWED_ORIGINS).toEqual(['https://a.example', 'https://b.example']);
+    });
   });
 });

@@ -1,0 +1,101 @@
+export type CookieKind = 'staff_access' | 'staff_refresh' | 'csrf';
+
+export interface CookieSpec {
+  name: string;
+  path: string;
+  maxAgeSeconds: number;
+  httpOnly: boolean;
+  sameSite: 'strict' | 'lax';
+  secure: boolean;
+}
+
+export interface CookieConfig {
+  prefix: '' | '__Host-';
+  secure: boolean;
+}
+
+const DEFAULT_MAX_AGE_SECONDS = 43200;
+const STAFF_ACCESS_DEFAULT_MAX_AGE_SECONDS = 900;
+const STAFF_REFRESH_PATH = '/api/v1/staff/auth';
+
+/**
+ * Builds the attributes for one auth cookie. Throws when a `__Host-` prefix would be
+ * combined with a non-root path or without `Secure`, since browsers reject such cookies.
+ */
+export function cookieSpec(
+  kind: CookieKind,
+  config: CookieConfig,
+  opts?: { maxAgeSeconds?: number },
+): CookieSpec {
+  const { prefix, secure } = config;
+  let spec: CookieSpec;
+
+  switch (kind) {
+    case 'staff_access':
+      spec = {
+        name: `${prefix}bp_s_at`,
+        path: '/',
+        maxAgeSeconds: opts?.maxAgeSeconds ?? STAFF_ACCESS_DEFAULT_MAX_AGE_SECONDS,
+        httpOnly: true,
+        sameSite: 'lax',
+        secure,
+      };
+      break;
+    case 'staff_refresh':
+      if (opts?.maxAgeSeconds === undefined) {
+        throw new Error('staff_refresh cookie requires maxAgeSeconds');
+      }
+      spec = {
+        name: `${prefix}bp_s_rt`,
+        path: STAFF_REFRESH_PATH,
+        maxAgeSeconds: opts.maxAgeSeconds,
+        httpOnly: true,
+        sameSite: 'strict',
+        secure,
+      };
+      break;
+    case 'csrf':
+      spec = {
+        name: `${prefix}bp_csrf`,
+        path: '/',
+        maxAgeSeconds: opts?.maxAgeSeconds ?? DEFAULT_MAX_AGE_SECONDS,
+        httpOnly: false,
+        sameSite: 'strict',
+        secure,
+      };
+      break;
+  }
+
+  if (prefix === '__Host-') {
+    if (!spec.secure) {
+      throw new Error('__Host- cookies must be Secure');
+    }
+    if (spec.path !== '/') {
+      throw new Error('__Host- cookies must use Path=/');
+    }
+  }
+
+  return spec;
+}
+
+/** Serializes a Set-Cookie header value. Domain is never set. */
+export function serializeCookie(spec: CookieSpec, value: string): string {
+  return buildHeader(spec, value, Math.trunc(spec.maxAgeSeconds));
+}
+
+/** Set-Cookie value that expires the cookie: same name, Path and flags, Max-Age=0, empty value. */
+export function clearCookieHeader(spec: CookieSpec): string {
+  return buildHeader(spec, '', 0);
+}
+
+function buildHeader(spec: CookieSpec, value: string, maxAge: number): string {
+  const parts = [`${spec.name}=${value}`, `Path=${spec.path}`, `Max-Age=${String(maxAge)}`];
+  if (spec.httpOnly) {
+    parts.push('HttpOnly');
+  }
+  if (spec.secure) {
+    parts.push('Secure');
+  }
+  parts.push(`SameSite=${spec.sameSite === 'strict' ? 'Strict' : 'Lax'}`);
+  return parts.join('; ');
+}

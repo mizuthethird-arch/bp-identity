@@ -1,9 +1,25 @@
 import argon2 from 'argon2';
 import { randomUUID } from 'node:crypto';
-import type { RowDataPacket } from 'mysql2';
 import type { DbPool } from '../db/pool.js';
+import type { AuditLogger } from '../audit/audit-logger.js';
+import {
+  findActiveUserByEmail,
+  markLastLogin,
+  type UserRecord,
+} from './repositories/user.repository.js';
+import {
+  findActiveStaffByUserId,
+  markStaffAccess,
+  type StaffRecord,
+} from './repositories/staff.repository.js';
+import type { SessionService } from './session.service.js';
 
 export type LoginError = { kind: 'invalid_credentials' } | { kind: 'no_staff_access' };
+
+export interface LoginContext {
+  ipHash: Buffer | null;
+  userAgent: string | null;
+}
 
 export type LoginResult =
   | { ok: true; user: LoginUser; staff: LoginStaff; sessionId: string }
@@ -21,25 +37,18 @@ export interface LoginStaff {
   role: string;
 }
 
-interface UserRow extends RowDataPacket {
-  id: string;
-  email: string;
-  password_hash: string | null;
-  display_name: string;
-  is_locked: number;
-}
-
-interface StaffRow extends RowDataPacket {
-  id: string;
-  venue_id: string;
-  role_name: string;
+export interface LoginDeps {
+  pool: DbPool;
+  sessions: SessionService;
+  audit: AuditLogger;
+  now?: () => Date;
 }
 
 // Unknown emails are verified against a real argon2 hash of a random secret so
 // their response time matches a wrong password. Prevents user enumeration by timing.
 const DUMMY_HASH_PROMISE = argon2.hash(randomUUID());
 
-async function verifyHash(hash: string | null, password: string): Promise<boolean> {
+async function verifyPassword(hash: string | null, password: string): Promise<boolean> {
   try {
     return await argon2.verify(hash ?? (await DUMMY_HASH_PROMISE), password);
   } catch {
@@ -47,76 +56,79 @@ async function verifyHash(hash: string | null, password: string): Promise<boolea
   }
 }
 
+function invalidCredentials(
+  audit: AuditLogger,
+  reason: 'invalid_credentials' | 'account_locked',
+  userId?: string,
+): LoginResult {
+  audit.record(
+    userId === undefined
+      ? { type: 'login.failed', reason }
+      : { type: 'login.failed', reason, userId },
+  );
+  return { ok: false, error: { kind: 'invalid_credentials' } };
+}
+
+/**
+ * Staff panel sign-in. Business rules only: SQL lives in repositories and the
+ * session lifecycle lives in the session service.
+ */
 export async function loginStaff(
-  pool: DbPool,
+  deps: LoginDeps,
   email: string,
   password: string,
+  context: LoginContext,
 ): Promise<LoginResult> {
-  // Normalise email: DB stores citext-equivalent (utf8mb4_unicode_ci)
-  const normalised = email.trim().toLowerCase();
+  const { pool, sessions, audit } = deps;
+  const now = deps.now ?? ((): Date => new Date());
 
-  const [userRows] = await pool.query<UserRow[]>(
-    `SELECT id, email, password_hash, display_name, is_locked
-       FROM identity_users
-      WHERE email = ? AND deleted_at IS NULL
-      LIMIT 1`,
-    [normalised],
-  );
+  const user = await findActiveUserByEmail(pool, email.trim().toLowerCase());
+  // Always verify, even for unknown emails (timing-safe).
+  const passwordOk = await verifyPassword(user?.passwordHash ?? null, password);
 
-  const user = userRows[0];
-
-  // Always run the verify even for unknown emails (timing-safe).
-  const passwordOk = await verifyHash(user?.password_hash ?? null, password);
-
-  if (!user || !passwordOk || user.is_locked === 1) {
-    return { ok: false, error: { kind: 'invalid_credentials' } };
+  if (!user || !passwordOk) {
+    return invalidCredentials(audit, 'invalid_credentials', user?.id);
+  }
+  if (user.isLocked) {
+    return invalidCredentials(audit, 'account_locked', user.id);
   }
 
-  // Only accounts linked to an active staff member get through.
-  const [staffRows] = await pool.query<StaffRow[]>(
-    `SELECT sm.id, sm.venue_id, r.name AS role_name
-       FROM identity_staff_members sm
-       JOIN identity_roles r ON r.id = sm.role_id
-      WHERE sm.user_id = ? AND sm.is_active = 1
-      LIMIT 1`,
-    [user.id],
-  );
-
-  const staff = staffRows[0];
+  const staff = await findActiveStaffByUserId(pool, user.id);
   if (!staff) {
+    audit.record({ type: 'login.forbidden', reason: 'no_staff_access', userId: user.id });
     return { ok: false, error: { kind: 'no_staff_access' } };
   }
 
-  // Create the session and stamp last-login.
-  const sessionId = randomUUID();
-  const now = new Date();
-  const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const at = now();
+  const created = await sessions.create({
+    userId: user.id,
+    staffId: staff.id,
+    ipHash: context.ipHash,
+    userAgent: context.userAgent,
+  });
 
-  await pool.execute(
-    `INSERT INTO identity_sessions
-       (id, user_id, staff_id, surface, auth_method, expires_at, last_seen_at)
-     VALUES (?, ?, ?, 'panel', 'password', ?, ?)`,
-    [sessionId, user.id, staff.id, expiresAt, now],
-  );
+  await markLastLogin(pool, user.id, at);
+  await markStaffAccess(pool, staff.id, at, 'panel');
 
-  await pool.execute(
-    `UPDATE identity_users
-        SET last_login_at = ?
-      WHERE id = ?`,
-    [now, user.id],
-  );
-
-  await pool.execute(
-    `UPDATE identity_staff_members
-        SET last_access_at = ?, last_access_surface = 'panel'
-      WHERE id = ?`,
-    [now, staff.id],
-  );
+  audit.record({
+    type: 'login.succeeded',
+    userId: user.id,
+    staffId: staff.id,
+    sessionId: created.sessionId,
+  });
 
   return {
     ok: true,
-    sessionId,
-    user: { id: user.id, email: user.email, displayName: user.display_name },
-    staff: { id: staff.id, venueId: staff.venue_id, role: staff.role_name },
+    sessionId: created.sessionId,
+    user: toLoginUser(user),
+    staff: toLoginStaff(staff),
   };
+}
+
+function toLoginUser(user: UserRecord): LoginUser {
+  return { id: user.id, email: user.email, displayName: user.displayName };
+}
+
+function toLoginStaff(staff: StaffRecord): LoginStaff {
+  return { id: staff.id, venueId: staff.venueId, role: staff.roleName };
 }

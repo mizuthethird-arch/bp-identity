@@ -1,25 +1,123 @@
 import { z } from 'zod';
 
-const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
-  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-  CORS_ORIGINS: z
-    .string()
-    .default('')
-    .transform((value) =>
-      value
-        .split(',')
-        .map((origin) => origin.trim())
-        .filter((origin) => origin.length > 0),
-    ),
-  DB_HOST: z.string().min(1),
-  DB_PORT: z.coerce.number().int().min(1).max(65535).default(3306),
-  DB_NAME: z.string().min(1),
-  DB_USER: z.string().min(1),
-  DB_PASSWORD: z.string().min(1),
-  DB_CONNECTION_LIMIT: z.coerce.number().int().min(1).max(100).default(10),
+/** Comma-separated list, trimmed, with empty entries dropped. Used by CORS_ORIGINS and CSRF_ALLOWED_ORIGINS. */
+const commaList = z
+  .string()
+  .default('')
+  .transform((value) =>
+    value
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0),
+  );
+
+/** Boolean that accepts only the exact strings 'true' and 'false'. */
+const strictBoolean = z
+  .enum(['true', 'false'])
+  .default('true')
+  .transform((value) => value === 'true');
+
+const signingKeySchema = z.object({
+  kid: z.string().min(1),
+  kty: z.literal('EC'),
+  crv: z.literal('P-256'),
+  x: z.string().min(1),
+  y: z.string().min(1),
+  d: z.string().min(1),
 });
+
+const signingKeyListSchema = z
+  .array(signingKeySchema)
+  .min(1)
+  .superRefine((keys, ctx) => {
+    const seen = new Set<string>();
+    for (const key of keys) {
+      if (seen.has(key.kid)) {
+        ctx.addIssue({ code: 'custom', message: 'kid values must be unique' });
+        return;
+      }
+      seen.add(key.kid);
+    }
+  });
+
+/**
+ * JWT_SIGNING_KEYS is a JSON string. Parse failures use a static message so that
+ * JSON.parse's own error text (which can quote part of the input) never leaves this module.
+ */
+const signingKeysVariable = z
+  .string()
+  .transform((raw, ctx) => {
+    try {
+      const json: unknown = JSON.parse(raw);
+      return json;
+    } catch {
+      ctx.addIssue({ code: 'custom', message: 'must be a JSON array of EC P-256 JWK objects' });
+      return z.NEVER;
+    }
+  })
+  .pipe(signingKeyListSchema);
+
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+      .default('info'),
+    CORS_ORIGINS: commaList,
+    DB_HOST: z.string().min(1),
+    DB_PORT: z.coerce.number().int().min(1).max(65535).default(3306),
+    DB_NAME: z.string().min(1),
+    DB_USER: z.string().min(1),
+    DB_PASSWORD: z.string().min(1),
+    DB_CONNECTION_LIMIT: z.coerce.number().int().min(1).max(100).default(10),
+    JWT_SECRET: z.string().min(32),
+    JWT_SIGNING_KEYS: signingKeysVariable,
+    JWT_ACTIVE_KID: z.string().min(1),
+    JWT_ISSUER: z.string().min(1).default('bar-praza-api'),
+    JWT_AUDIENCE_STAFF: z.string().min(1).default('staff'),
+    JWT_CLOCK_SKEW_SECONDS: z.coerce.number().int().min(0).max(120).default(30),
+    STAFF_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
+    STAFF_REFRESH_TTL_SECONDS: z.coerce.number().int().min(300).max(604800).default(43200),
+    STAFF_REMEMBERED_REFRESH_TTL_SECONDS: z.coerce
+      .number()
+      .int()
+      .min(300)
+      .max(7776000)
+      .default(2592000),
+    COOKIE_SECURE: strictBoolean,
+    COOKIE_NAME_PREFIX: z.enum(['', '__Host-']).optional(),
+    CSRF_ALLOWED_ORIGINS: commaList,
+  })
+  .transform(({ JWT_SIGNING_KEYS, COOKIE_NAME_PREFIX, ...rest }) => ({
+    ...rest,
+    /** Parsed signing keys. The raw JSON string (which holds private `d` values) is not exposed. */
+    signingKeys: JWT_SIGNING_KEYS,
+    COOKIE_NAME_PREFIX:
+      COOKIE_NAME_PREFIX ?? (rest.NODE_ENV === 'production' ? ('__Host-' as const) : ('' as const)),
+  }))
+  .superRefine((env, ctx) => {
+    if (!env.signingKeys.some((key) => key.kid === env.JWT_ACTIVE_KID)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'must match a kid in JWT_SIGNING_KEYS',
+        path: ['JWT_ACTIVE_KID'],
+      });
+    }
+    if (env.NODE_ENV === 'production' && !env.COOKIE_SECURE) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'must be true when NODE_ENV is production',
+        path: ['COOKIE_SECURE'],
+      });
+    } else if (env.COOKIE_NAME_PREFIX === '__Host-' && !env.COOKIE_SECURE) {
+      ctx.addIssue({
+        code: 'custom',
+        message: "the '__Host-' prefix requires COOKIE_SECURE=true",
+        path: ['COOKIE_NAME_PREFIX'],
+      });
+    }
+  });
 
 export type Env = z.infer<typeof envSchema>;
 
@@ -33,7 +131,12 @@ export function parseEnv(source: EnvSource = process.env): Env {
   const parsed = envSchema.safeParse(source);
   if (!parsed.success) {
     const summary = parsed.error.issues
-      .map((issue) => `${issue.path.join('.')} (${issue.code})`)
+      .map((issue) => {
+        const path = issue.path.join('.');
+        return issue.code === 'custom'
+          ? `${path} (custom: ${issue.message})`
+          : `${path} (${issue.code})`;
+      })
       .join(', ');
     throw new Error(`Invalid environment configuration: ${summary}`);
   }
