@@ -2,11 +2,12 @@ import argon2 from 'argon2';
 import { randomUUID } from 'node:crypto';
 import type { RowDataPacket } from 'mysql2';
 import type { DbPool } from '../db/pool.js';
+import { SESSION_TTL_SECONDS, signSessionToken } from './session-token.js';
 
 export type LoginError = { kind: 'invalid_credentials' } | { kind: 'no_staff_access' };
 
 export type LoginResult =
-  | { ok: true; user: LoginUser; staff: LoginStaff; sessionId: string }
+  | { ok: true; user: LoginUser; staff: LoginStaff; sessionToken: string }
   | { ok: false; error: LoginError };
 
 export interface LoginUser {
@@ -51,6 +52,7 @@ export async function loginStaff(
   pool: DbPool,
   email: string,
   password: string,
+  jwtSecret: string,
 ): Promise<LoginResult> {
   // Normalise email: DB stores citext-equivalent (utf8mb4_unicode_ci)
   const normalised = email.trim().toLowerCase();
@@ -87,10 +89,10 @@ export async function loginStaff(
     return { ok: false, error: { kind: 'no_staff_access' } };
   }
 
-  // Create the session and stamp last-login.
+  // Create the session row (audit + future revocation) and the signed JWT.
   const sessionId = randomUUID();
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const expiresAt = new Date(now.getTime() + SESSION_TTL_SECONDS * 1000);
 
   await pool.execute(
     `INSERT INTO identity_sessions
@@ -113,9 +115,21 @@ export async function loginStaff(
     [now, staff.id],
   );
 
+  const sessionToken = await signSessionToken(
+    {
+      sub: user.id,
+      sid: sessionId,
+      staffId: staff.id,
+      venueId: staff.venue_id,
+      role: staff.role_name,
+      surface: 'panel',
+    },
+    jwtSecret,
+  );
+
   return {
     ok: true,
-    sessionId,
+    sessionToken,
     user: { id: user.id, email: user.email, displayName: user.display_name },
     staff: { id: staff.id, venueId: staff.venue_id, role: staff.role_name },
   };

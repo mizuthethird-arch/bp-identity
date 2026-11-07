@@ -6,9 +6,28 @@ const validSource = {
   DB_USER: 'app',
   DB_PASSWORD: 'super-secret-value',
   DB_NAME: 'dashboard',
+  JWT_SECRET: 'j'.repeat(32),
 };
 
 describe('parseEnv', () => {
+  it('requires a JWT_SECRET of at least 32 characters', () => {
+    const { JWT_SECRET: _omit, ...rest } = validSource;
+    expect(() => parseEnv(rest)).toThrow(/JWT_SECRET/);
+    expect(() => parseEnv({ ...validSource, JWT_SECRET: 'short' })).toThrow(/JWT_SECRET/);
+  });
+
+  it('never echoes the JWT_SECRET value in the error message', () => {
+    const leaked = 'leaky-short';
+    try {
+      parseEnv({ ...validSource, JWT_SECRET: leaked, DB_PORT: 'nope' });
+      expect.fail('expected parseEnv to throw');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      expect(message).toContain('JWT_SECRET');
+      expect(message).not.toContain(leaked);
+    }
+  });
+
   it('applies defaults for optional variables', () => {
     const env = parseEnv(validSource);
     expect(env.NODE_ENV).toBe('development');

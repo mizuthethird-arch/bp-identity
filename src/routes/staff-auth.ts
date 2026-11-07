@@ -12,7 +12,7 @@ const loginBody = z.object({
   password: z.string().min(1).max(1024),
 });
 
-export function createLoginRouter(pool: DbPool): Router {
+export function createLoginRouter(pool: DbPool, jwtSecret: string): Router {
   const router = Router();
   const loginLimiter = createLoginLimiter();
 
@@ -32,7 +32,7 @@ export function createLoginRouter(pool: DbPool): Router {
           return;
         }
 
-        const result = await loginStaff(pool, parsed.data.email, parsed.data.password);
+        const result = await loginStaff(pool, parsed.data.email, parsed.data.password, jwtSecret);
 
         if (!result.ok) {
           if (result.error.kind === 'no_staff_access') {
@@ -47,7 +47,7 @@ export function createLoginRouter(pool: DbPool): Router {
           return;
         }
 
-        res.cookie('sid', result.sessionId, {
+        res.cookie('sid', result.sessionToken, {
           httpOnly: true,
           secure: process.env['NODE_ENV'] === 'production',
           sameSite: 'strict',

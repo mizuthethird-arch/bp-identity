@@ -82,7 +82,7 @@ export function createApp({ env, logger, pool }: AppDeps): Express {
     res.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'unavailable' });
   });
 
-  app.use(createLoginRouter(pool));
+  app.use(createLoginRouter(pool, env.JWT_SECRET));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

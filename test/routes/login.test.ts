@@ -5,6 +5,7 @@ import { createApp } from '../../src/app.js';
 import { parseEnv } from '../../src/config/env.js';
 import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
+import { verifySessionToken } from '../../src/auth/session-token.js';
 import { runMigrations } from '../../src/db/migrate.js';
 import { seedLoginFixtures, clearLoginFixtures } from '../helpers/login-fixtures.js';
 
@@ -227,6 +228,63 @@ describe('POST /v1/staff/auth/login — rate limit [SEC]', () => {
     }
     const res = await request(app).post('/v1/staff/auth/login').send(body);
     expect(res.status).toBe(429);
+  });
+});
+
+// ─── JWT session cookie ──────────────────────────────────────────────────────
+
+function sidCookieValue(setCookie: unknown): string | undefined {
+  const cookies = Array.isArray(setCookie) ? setCookie : [setCookie];
+  const sid = cookies.find((c): c is string => typeof c === 'string' && c.startsWith('sid='));
+  return sid?.slice('sid='.length).split(';')[0];
+}
+
+describe('POST /v1/staff/auth/login — JWT session [SEC]', () => {
+  it('sets a sid cookie that is a JWT verifiable with JWT_SECRET', async () => {
+    const res = await request(makeApp())
+      .post('/v1/staff/auth/login')
+      .send({ email: 'encargado@example.com', password: 'Str0ng!Pass#1' });
+    const token = sidCookieValue(res.headers['set-cookie']);
+
+    expect(token).toBeDefined();
+    expect(token?.split('.')).toHaveLength(3);
+    const claims = await verifySessionToken(token ?? '', env.JWT_SECRET);
+    expect(claims).not.toBeNull();
+    expect(claims).toMatchObject({ surface: 'panel', role: 'encargado' });
+  });
+
+  it('JWT claims match the persisted session row and the authenticated user', async () => {
+    const res = await request(makeApp())
+      .post('/v1/staff/auth/login')
+      .send({ email: 'encargado@example.com', password: 'Str0ng!Pass#1' });
+    const claims = await verifySessionToken(
+      sidCookieValue(res.headers['set-cookie']) ?? '',
+      env.JWT_SECRET,
+    );
+    const body = loginBody(res.body);
+
+    expect(claims?.sub).toBe(body.user.id);
+    expect(claims?.staffId).toBe(body.staff.id);
+    expect(claims?.venueId).toBe(body.staff.venueId);
+
+    const [rows] = await pool.query(
+      'SELECT id, user_id, staff_id, expires_at FROM identity_sessions WHERE id = ?',
+      [claims?.sid],
+    );
+    const row = (rows as Array<{ id: string; user_id: string; staff_id: string }>)[0];
+    expect(row?.user_id).toBe(body.user.id);
+    expect(row?.staff_id).toBe(body.staff.id);
+  });
+
+  it('a token signed with another secret is not accepted', async () => {
+    const res = await request(makeApp())
+      .post('/v1/staff/auth/login')
+      .send({ email: 'encargado@example.com', password: 'Str0ng!Pass#1' });
+    const claims = await verifySessionToken(
+      sidCookieValue(res.headers['set-cookie']) ?? '',
+      'z'.repeat(48),
+    );
+    expect(claims).toBeNull();
   });
 });
 
