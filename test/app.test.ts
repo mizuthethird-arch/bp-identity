@@ -32,6 +32,25 @@ afterAll(async () => {
 });
 
 describe('health endpoints', () => {
+  it('GET /api/health-check returns 200 with database status when MySQL answers', async () => {
+    const app = createApp({ env: { ...env, CORS_ORIGINS: [] }, logger, pool });
+    const res = await request(app).get('/api/health-check');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'ok', database: 'ok' });
+  });
+
+  it('GET /api/health-check returns 503 with database status when MySQL is unreachable', async () => {
+    const broken = createPool({ ...env, DB_HOST: '127.0.0.1', DB_PORT: 1, DB_CONNECTION_LIMIT: 1 });
+    try {
+      const app = createApp({ env: { ...env, CORS_ORIGINS: [] }, logger, pool: broken });
+      const res = await request(app).get('/api/health-check');
+      expect(res.status).toBe(503);
+      expect(res.body).toEqual({ status: 'degraded', database: 'unavailable' });
+    } finally {
+      await broken.end();
+    }
+  });
+
   it('GET /healthz returns 200 when the process is up', async () => {
     const app = createApp({ env: { ...env, CORS_ORIGINS: [] }, logger, pool });
     const res = await request(app).get('/healthz');

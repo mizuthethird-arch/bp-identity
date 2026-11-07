@@ -82,6 +82,15 @@ export function createApp({ env, logger, pool }: AppDeps): Express {
     res.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'unavailable' });
   });
 
+  app.get('/api/health-check', async (_req, res) => {
+    const ready = await pingDb(pool);
+    res
+      .status(ready ? 200 : 503)
+      .json(
+        ready ? { status: 'ok', database: 'ok' } : { status: 'degraded', database: 'unavailable' },
+      );
+  });
+
   app.use(createLoginRouter(pool, env.JWT_SECRET));
 
   app.use(notFoundHandler);

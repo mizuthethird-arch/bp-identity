@@ -17,7 +17,7 @@ export function createLoginRouter(pool: DbPool, jwtSecret: string): Router {
   const loginLimiter = createLoginLimiter();
 
   router.post(
-    '/v1/staff/auth/login',
+    '/api/v1/staff/auth/login',
     loginLimiter,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {

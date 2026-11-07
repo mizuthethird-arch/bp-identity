@@ -58,7 +58,7 @@ function loginBody(body: unknown): LoginOk {
 describe('POST /v1/staff/auth/login — happy path', () => {
   it('returns 200 with user and staff envelope and sets an httpOnly session cookie', async () => {
     const res = await request(makeApp())
-      .post('/v1/staff/auth/login')
+      .post('/api/v1/staff/auth/login')
       .send({ email: 'encargado@example.com', password: 'Str0ng!Pass#1' });
 
     expect(res.status).toBe(200);
@@ -80,7 +80,7 @@ describe('POST /v1/staff/auth/login — happy path', () => {
 
   it('updates last_login_at on the user row', async () => {
     await request(makeApp())
-      .post('/v1/staff/auth/login')
+      .post('/api/v1/staff/auth/login')
       .send({ email: 'encargado@example.com', password: 'Str0ng!Pass#1' });
 
     const [rows] = await pool.query('SELECT last_login_at FROM identity_users WHERE email = ?', [
@@ -92,7 +92,7 @@ describe('POST /v1/staff/auth/login — happy path', () => {
 
   it('writes a session row with surface=panel and auth_method=password', async () => {
     const res = await request(makeApp())
-      .post('/v1/staff/auth/login')
+      .post('/api/v1/staff/auth/login')
       .send({ email: 'encargado@example.com', password: 'Str0ng!Pass#1' });
 
     expect(res.status).toBe(200);
@@ -113,7 +113,7 @@ describe('POST /v1/staff/auth/login — happy path', () => {
 describe('POST /v1/staff/auth/login — validation', () => {
   it('rejects missing email with 400', async () => {
     const res = await request(makeApp())
-      .post('/v1/staff/auth/login')
+      .post('/api/v1/staff/auth/login')
       .send({ password: 'Str0ng!Pass#1' });
     expect(res.status).toBe(400);
     expect(errCode(res.body)).toBe('VALIDATION_ERROR');
@@ -121,7 +121,7 @@ describe('POST /v1/staff/auth/login — validation', () => {
 
   it('rejects invalid email format with 400', async () => {
     const res = await request(makeApp())
-      .post('/v1/staff/auth/login')
+      .post('/api/v1/staff/auth/login')
       .send({ email: 'not-an-email', password: 'Str0ng!Pass#1' });
     expect(res.status).toBe(400);
     expect(errCode(res.body)).toBe('VALIDATION_ERROR');
@@ -129,7 +129,7 @@ describe('POST /v1/staff/auth/login — validation', () => {
 
   it('rejects missing password with 400', async () => {
     const res = await request(makeApp())
-      .post('/v1/staff/auth/login')
+      .post('/api/v1/staff/auth/login')
       .send({ email: 'encargado@example.com' });
     expect(res.status).toBe(400);
     expect(errCode(res.body)).toBe('VALIDATION_ERROR');
@@ -137,7 +137,7 @@ describe('POST /v1/staff/auth/login — validation', () => {
 
   it('rejects empty password with 400', async () => {
     const res = await request(makeApp())
-      .post('/v1/staff/auth/login')
+      .post('/api/v1/staff/auth/login')
       .send({ email: 'encargado@example.com', password: '' });
     expect(res.status).toBe(400);
     expect(errCode(res.body)).toBe('VALIDATION_ERROR');
@@ -145,7 +145,7 @@ describe('POST /v1/staff/auth/login — validation', () => {
 
   it('rejects an oversized payload with 413', async () => {
     const res = await request(makeApp())
-      .post('/v1/staff/auth/login')
+      .post('/api/v1/staff/auth/login')
       .set('Content-Type', 'application/json')
       .send(JSON.stringify({ email: 'a@b.com', password: 'x'.repeat(200 * 1024) }));
     expect(res.status).toBe(413);
@@ -157,7 +157,7 @@ describe('POST /v1/staff/auth/login — validation', () => {
 describe('POST /v1/staff/auth/login — wrong credentials [SEC]', () => {
   it('returns 401 for a correct email but wrong password', async () => {
     const res = await request(makeApp())
-      .post('/v1/staff/auth/login')
+      .post('/api/v1/staff/auth/login')
       .send({ email: 'encargado@example.com', password: 'WrongPass!99' });
     expect(res.status).toBe(401);
     expect(errCode(res.body)).toBe('INVALID_CREDENTIALS');
@@ -165,7 +165,7 @@ describe('POST /v1/staff/auth/login — wrong credentials [SEC]', () => {
 
   it('returns 401 for an unknown email — same body as wrong password (no user enumeration)', async () => {
     const res = await request(makeApp())
-      .post('/v1/staff/auth/login')
+      .post('/api/v1/staff/auth/login')
       .send({ email: 'nobody@example.com', password: 'Str0ng!Pass#1' });
     expect(res.status).toBe(401);
     expect(errCode(res.body)).toBe('INVALID_CREDENTIALS');
@@ -173,7 +173,7 @@ describe('POST /v1/staff/auth/login — wrong credentials [SEC]', () => {
 
   it('returns 401 for a locked account before checking staff membership', async () => {
     const res = await request(makeApp())
-      .post('/v1/staff/auth/login')
+      .post('/api/v1/staff/auth/login')
       .send({ email: 'locked@example.com', password: 'Str0ng!Pass#1' });
     expect(res.status).toBe(401);
     expect(errCode(res.body)).toBe('INVALID_CREDENTIALS');
@@ -181,7 +181,7 @@ describe('POST /v1/staff/auth/login — wrong credentials [SEC]', () => {
 
   it('treats a corrupt stored hash as invalid credentials rather than crashing', async () => {
     const res = await request(makeApp())
-      .post('/v1/staff/auth/login')
+      .post('/api/v1/staff/auth/login')
       .send({ email: 'badhash@example.com', password: 'Str0ng!Pass#1' });
     expect(res.status).toBe(401);
     expect(errCode(res.body)).toBe('INVALID_CREDENTIALS');
@@ -189,7 +189,7 @@ describe('POST /v1/staff/auth/login — wrong credentials [SEC]', () => {
 
   it('response body never leaks email, hash, or SQL internals [SEC]', async () => {
     const res = await request(makeApp())
-      .post('/v1/staff/auth/login')
+      .post('/api/v1/staff/auth/login')
       .send({ email: 'encargado@example.com', password: 'WrongPass!99' });
     const text = JSON.stringify(res.body);
     expect(text).not.toMatch(/argon2|hash|SELECT|identity_|sql/i);
@@ -202,7 +202,7 @@ describe('POST /v1/staff/auth/login — wrong credentials [SEC]', () => {
 describe('POST /v1/staff/auth/login — no panel access [403]', () => {
   it('returns 403 for a valid user with correct credentials but no staff membership', async () => {
     const res = await request(makeApp())
-      .post('/v1/staff/auth/login')
+      .post('/api/v1/staff/auth/login')
       .send({ email: 'customer@example.com', password: 'Str0ng!Pass#1' });
     expect(res.status).toBe(403);
     expect(errCode(res.body)).toBe('FORBIDDEN');
@@ -210,7 +210,7 @@ describe('POST /v1/staff/auth/login — no panel access [403]', () => {
 
   it('returns 403 when the staff membership exists but is_active=false', async () => {
     const res = await request(makeApp())
-      .post('/v1/staff/auth/login')
+      .post('/api/v1/staff/auth/login')
       .send({ email: 'inactive_staff@example.com', password: 'Str0ng!Pass#1' });
     expect(res.status).toBe(403);
     expect(errCode(res.body)).toBe('FORBIDDEN');
@@ -224,9 +224,9 @@ describe('POST /v1/staff/auth/login — rate limit [SEC]', () => {
     const app = makeApp();
     const body = { email: 'nobody@example.com', password: 'bad' };
     for (let i = 0; i < 10; i++) {
-      await request(app).post('/v1/staff/auth/login').send(body);
+      await request(app).post('/api/v1/staff/auth/login').send(body);
     }
-    const res = await request(app).post('/v1/staff/auth/login').send(body);
+    const res = await request(app).post('/api/v1/staff/auth/login').send(body);
     expect(res.status).toBe(429);
   });
 });
@@ -242,7 +242,7 @@ function sidCookieValue(setCookie: unknown): string | undefined {
 describe('POST /v1/staff/auth/login — JWT session [SEC]', () => {
   it('sets a sid cookie that is a JWT verifiable with JWT_SECRET', async () => {
     const res = await request(makeApp())
-      .post('/v1/staff/auth/login')
+      .post('/api/v1/staff/auth/login')
       .send({ email: 'encargado@example.com', password: 'Str0ng!Pass#1' });
     const token = sidCookieValue(res.headers['set-cookie']);
 
@@ -255,7 +255,7 @@ describe('POST /v1/staff/auth/login — JWT session [SEC]', () => {
 
   it('JWT claims match the persisted session row and the authenticated user', async () => {
     const res = await request(makeApp())
-      .post('/v1/staff/auth/login')
+      .post('/api/v1/staff/auth/login')
       .send({ email: 'encargado@example.com', password: 'Str0ng!Pass#1' });
     const claims = await verifySessionToken(
       sidCookieValue(res.headers['set-cookie']) ?? '',
@@ -278,7 +278,7 @@ describe('POST /v1/staff/auth/login — JWT session [SEC]', () => {
 
   it('a token signed with another secret is not accepted', async () => {
     const res = await request(makeApp())
-      .post('/v1/staff/auth/login')
+      .post('/api/v1/staff/auth/login')
       .send({ email: 'encargado@example.com', password: 'Str0ng!Pass#1' });
     const claims = await verifySessionToken(
       sidCookieValue(res.headers['set-cookie']) ?? '',
@@ -296,7 +296,7 @@ describe('POST /v1/staff/auth/login — database failure [SEC]', () => {
     try {
       const app = createApp({ env: { ...env, CORS_ORIGINS: [] }, logger, pool: broken });
       const res = await request(app)
-        .post('/v1/staff/auth/login')
+        .post('/api/v1/staff/auth/login')
         .send({ email: 'encargado@example.com', password: 'Str0ng!Pass#1' });
 
       expect(res.status).toBe(500);
@@ -315,7 +315,7 @@ describe('POST /v1/staff/auth/login — XSS payloads [SEC]', () => {
   it('stores and returns no raw HTML in error responses', async () => {
     const xss = '<script>alert(1)</script>';
     const res = await request(makeApp())
-      .post('/v1/staff/auth/login')
+      .post('/api/v1/staff/auth/login')
       .send({ email: `${xss}@example.com`, password: 'Str0ng!Pass#1' });
     expect(res.text).not.toContain('<script>');
     expect(res.text).not.toContain('alert(1)');
