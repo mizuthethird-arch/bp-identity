@@ -8,7 +8,7 @@ export interface StaffPrincipal {
   sessionId: string;
   role: string;
   deviceId: string | null;
-  amr: 'password' | 'google' | 'pin';
+  amr: 'password' | 'google' | 'pin' | 'magic_link';
   permissions: ReadonlyArray<string>;
 }
 
@@ -19,7 +19,7 @@ export interface StaffAccessClaimsLike {
   vid: string;
   rol: string;
   dev?: string;
-  amr: 'password' | 'google' | 'pin';
+  amr: 'password' | 'google' | 'pin' | 'magic_link';
 }
 
 export interface StaffAuthDeps {

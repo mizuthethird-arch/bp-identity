@@ -2,7 +2,12 @@ import { decodeProtectedHeader, importJWK, jwtVerify, SignJWT, type JWK } from '
 
 const ALGORITHM = 'ES256';
 const AUDIENCE = 'staff';
-const AMR_VALUES: ReadonlyArray<StaffAccessClaims['amr']> = ['password', 'google', 'pin'];
+const AMR_VALUES: ReadonlyArray<StaffAccessClaims['amr']> = [
+  'password',
+  'google',
+  'pin',
+  'magic_link',
+];
 const PRIVATE_MEMBERS: ReadonlyArray<string> = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
 
 export interface SigningKey {
@@ -33,7 +38,7 @@ export interface StaffAccessClaims {
   rol: string;
   /** device id, optional */
   dev?: string;
-  amr: 'password' | 'google' | 'pin';
+  amr: 'password' | 'google' | 'pin' | 'magic_link';
 }
 
 function findKey(keys: ReadonlyArray<SigningKey>, kid: string): SigningKey | undefined {
