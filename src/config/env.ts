@@ -85,6 +85,13 @@ const envSchema = z
       .min(300)
       .max(7776000)
       .default(604800),
+    MAIL_SMTP_HOST: z.string().min(1).default('localhost'),
+    MAIL_SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
+    MAIL_SMTP_SECURE: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+    MAIL_FROM: z.email().default('no-reply@praza.local'),
     COOKIE_SECURE: strictBoolean,
     COOKIE_NAME_PREFIX: z.enum(['', '__Host-']).optional(),
     CSRF_ALLOWED_ORIGINS: commaList,

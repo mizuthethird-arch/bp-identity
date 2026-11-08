@@ -112,6 +112,18 @@ describe('parseEnv', () => {
       expect(env.JWT_ACTIVE_KID).toBe('k1');
     });
 
+    it('applies defaults for the mail settings to a local SMTP server', () => {
+      const env = parseEnv(validSource);
+      expect(env.MAIL_SMTP_HOST).toBe('localhost');
+      expect(env.MAIL_SMTP_PORT).toBe(1025);
+      expect(env.MAIL_SMTP_SECURE).toBe(false);
+      expect(env.MAIL_FROM).toBe('no-reply@praza.local');
+    });
+
+    it('rejects a MAIL_FROM that is not an email address', () => {
+      expect(() => parseEnv({ ...validSource, MAIL_FROM: 'not-an-address' })).toThrow(/MAIL_FROM/);
+    });
+
     it('applies defaults for JWT, staff TTL and cookie variables', () => {
       const env = parseEnv(validSource);
       expect(env.JWT_ISSUER).toBe('bar-praza-api');
