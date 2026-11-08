@@ -1,4 +1,11 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  randomInt,
+  randomUUID,
+  timingSafeEqual,
+} from 'node:crypto';
 import type { DbPool } from '../db/pool.js';
 import type { Mailer } from '../mail/mailer.js';
 import { renderStaffMagicLink, type MailLocale } from '../mail/templates/staff-magic-link.js';
@@ -9,27 +16,39 @@ import {
 } from './repositories/auth-attempt.repository.js';
 import {
   consumeMagicLink,
+  findLatestLinkForUser,
   findMagicLinkByHash,
+  incrementCodeAttempts,
   insertMagicLink,
+  insertMagicLinkCode,
   invalidateOpenLinks,
 } from './repositories/magic-link.repository.js';
 import {
   findActiveUserByEmail,
   findUserById,
   markLastLogin,
+  type UserRecord,
 } from './repositories/user.repository.js';
-import { findActiveStaffByUserId, markStaffAccess } from './repositories/staff.repository.js';
+import {
+  findActiveStaffByUserId,
+  markStaffAccess,
+  type StaffRecord,
+} from './repositories/staff.repository.js';
 import type { SessionService } from './session.service.js';
 import type { DeviceTokenService } from './device-token.service.js';
 
 const MINUTE_MS = 60 * 1000;
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
+const CODE_LINK_ATTEMPTS = 5;
+const CODE_IP_ATTEMPTS = 20;
 
 export interface MagicLinkServiceDeps {
   pool: DbPool;
   mailer: Mailer;
   /** Base URL of the staff panel, without a trailing slash. */
   panelUrl: string;
+  /** Secret that keys the code hash. Never logged or returned. */
+  codePepper: string;
   sessions: SessionService;
   devices: DeviceTokenService;
   now?: () => Date;
@@ -54,8 +73,7 @@ export interface MagicLinkRequestInput {
   rememberDevice: boolean;
 }
 
-export interface MagicLinkVerifyInput {
-  token: string;
+export interface MagicLinkSignInInput {
   ipHash: Buffer | null;
   userAgent: string | null;
   /** The raw bp_dev value the request carried, or null. */
@@ -72,23 +90,38 @@ export interface MagicLinkSignIn {
   deviceToken?: string | undefined;
 }
 
+export type MagicLinkFailure =
+  'invalid_link' | 'invalid_code' | 'link_expired' | 'no_panel_access' | 'rate_limited';
+
 export type MagicLinkVerifyResult =
   | { ok: true; signIn: MagicLinkSignIn }
-  | { ok: false; reason: 'invalid_link' | 'link_expired' | 'no_panel_access' };
+  | { ok: false; reason: MagicLinkFailure; attemptsLeft?: number };
+
+export interface MagicLinkCodeInput extends MagicLinkSignInInput {
+  /** The address the code was sent to. Normalised like a request. */
+  email: string;
+  /** Exactly six digits, spaces already removed. */
+  code: string;
+}
 
 export interface MagicLinkService {
   request(input: MagicLinkRequestInput): Promise<MagicLinkRequestOutcome>;
-  verify(input: MagicLinkVerifyInput): Promise<MagicLinkVerifyResult>;
+  verify(token: string, input: MagicLinkSignInInput): Promise<MagicLinkVerifyResult>;
+  verifyCode(input: MagicLinkCodeInput): Promise<MagicLinkVerifyResult>;
 }
 
 function sha256(value: string): Buffer {
   return createHash('sha256').update(value, 'utf8').digest();
 }
 
+function normaliseEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
 /**
- * Staff sign-in by one-time email link. The token exists in the email and in the
- * URL fragment only; the database keeps its SHA-256. Attempts are counted in
- * identity_auth_attempts with kind 'magic_link'.
+ * Staff sign-in by one-time email link or six-digit code. Tokens and codes exist in
+ * the email only. The database keeps SHA-256 of the token and a keyed HMAC of the
+ * code. Attempts are counted in identity_auth_attempts with kind 'magic_link'.
  */
 export function createMagicLinkService(deps: MagicLinkServiceDeps): MagicLinkService {
   const { pool, mailer, sessions, devices } = deps;
@@ -101,6 +134,14 @@ export function createMagicLinkService(deps: MagicLinkServiceDeps): MagicLinkSer
   const maxPerIp = deps.maxPerIp ?? 10;
   const windowMs = deps.windowMs ?? 15 * MINUTE_MS;
 
+  function codeHash(code: string): Buffer {
+    return createHmac('sha256', deps.codePepper).update(code, 'utf8').digest();
+  }
+
+  function randomCode(): string {
+    return randomInt(0, 1_000_000).toString().padStart(6, '0');
+  }
+
   async function recordAttempt(
     subjectKey: string | null,
     ipHash: Buffer | null,
@@ -110,10 +151,56 @@ export function createMagicLinkService(deps: MagicLinkServiceDeps): MagicLinkSer
     await recordAuthAttempt(pool, { kind: 'magic_link', subjectKey, ipHash, outcome, at });
   }
 
+  /** Shared finish for both sign-in paths, once the link or code has been spent. */
+  async function completeSignIn(
+    user: UserRecord,
+    staff: StaffRecord,
+    rememberDevice: boolean,
+    input: MagicLinkSignInInput,
+    at: Date,
+  ): Promise<MagicLinkSignIn> {
+    const created = await sessions.create({
+      userId: user.id,
+      staffId: staff.id,
+      ipHash: input.ipHash,
+      userAgent: input.userAgent,
+      authMethod: 'magic_link',
+    });
+
+    // A successful link or code proves the person, like a password sign-in, so it clears a PIN lock.
+    if (input.existingDeviceToken !== null) {
+      await devices.clearPinLock(input.existingDeviceToken, staff.id);
+    }
+
+    let deviceId: string | null = null;
+    let deviceToken: string | undefined;
+    if (rememberDevice) {
+      const remembered = await devices.remember({
+        venueId: staff.venueId,
+        staffId: staff.id,
+        sessionId: created.sessionId,
+        existingToken: input.existingDeviceToken,
+      });
+      deviceId = remembered.deviceId;
+      deviceToken = remembered.token;
+    }
+
+    await markLastLogin(pool, user.id, at);
+    await markStaffAccess(pool, staff.id, at, 'panel');
+
+    return {
+      user: { id: user.id, email: user.email, displayName: user.displayName },
+      staff: { id: staff.id, venueId: staff.venueId, roleName: staff.roleName },
+      sessionId: created.sessionId,
+      deviceId,
+      deviceToken,
+    };
+  }
+
   async function request(input: MagicLinkRequestInput): Promise<MagicLinkRequestOutcome> {
     const at = now();
     const since = new Date(at.getTime() - windowMs);
-    const email = input.email.trim().toLowerCase();
+    const email = normaliseEmail(input.email);
     // Counted for every address, known or not, so the limit reveals nothing about accounts.
     const subjectKey = sha256(email).toString('hex');
 
@@ -141,8 +228,9 @@ export function createMagicLinkService(deps: MagicLinkServiceDeps): MagicLinkSer
 
     await invalidateOpenLinks(pool, user.id, at);
     const token = randomToken();
+    const linkId = newId();
     await insertMagicLink(pool, {
-      id: newId(),
+      id: linkId,
       userId: user.id,
       tokenHash: sha256(token),
       rememberDevice: input.rememberDevice,
@@ -150,13 +238,18 @@ export function createMagicLinkService(deps: MagicLinkServiceDeps): MagicLinkSer
       ipHash: input.ipHash,
       at,
     });
+    const code = randomCode();
+    await insertMagicLinkCode(pool, { magicLinkId: linkId, codeHash: codeHash(code), at });
 
-    const mail = renderStaffMagicLink(input.locale, `${panelUrl}/auth/magic#token=${token}`);
+    const mail = renderStaffMagicLink(input.locale, `${panelUrl}/auth/magic#token=${token}`, code);
     await mailer.send({ to: user.email, subject: mail.subject, text: mail.text, html: mail.html });
     return 'sent';
   }
 
-  async function verify(input: MagicLinkVerifyInput): Promise<MagicLinkVerifyResult> {
+  async function verify(
+    token: string,
+    input: MagicLinkSignInInput,
+  ): Promise<MagicLinkVerifyResult> {
     const at = now();
     const fail = async (
       outcome: string,
@@ -166,8 +259,8 @@ export function createMagicLinkService(deps: MagicLinkServiceDeps): MagicLinkSer
       return { ok: false, reason };
     };
 
-    if (!TOKEN_SHAPE.test(input.token)) return fail('invalid', 'invalid_link');
-    const link = await findMagicLinkByHash(pool, sha256(input.token));
+    if (!TOKEN_SHAPE.test(token)) return fail('invalid', 'invalid_link');
+    const link = await findMagicLinkByHash(pool, sha256(token));
     if (!link) return fail('invalid', 'invalid_link');
     if (link.usedAt !== null || link.expiresAt <= at) return fail('expired', 'link_expired');
 
@@ -180,47 +273,69 @@ export function createMagicLinkService(deps: MagicLinkServiceDeps): MagicLinkSer
 
     if (!(await consumeMagicLink(pool, link.id, at))) return fail('expired', 'link_expired');
 
-    const created = await sessions.create({
-      userId: user.id,
-      staffId: staff.id,
-      ipHash: input.ipHash,
-      userAgent: input.userAgent,
-      authMethod: 'magic_link',
-    });
-
-    // A successful link proves the person, like a password sign-in, so it clears a PIN lock.
-    if (input.existingDeviceToken !== null) {
-      await devices.clearPinLock(input.existingDeviceToken, staff.id);
-    }
-
-    let deviceId: string | null = null;
-    let deviceToken: string | undefined;
-    if (link.rememberDevice) {
-      const remembered = await devices.remember({
-        venueId: staff.venueId,
-        staffId: staff.id,
-        sessionId: created.sessionId,
-        existingToken: input.existingDeviceToken,
-      });
-      deviceId = remembered.deviceId;
-      deviceToken = remembered.token;
-    }
-
-    await markLastLogin(pool, user.id, at);
-    await markStaffAccess(pool, staff.id, at, 'panel');
+    const signIn = await completeSignIn(user, staff, link.rememberDevice, input, at);
     await recordAttempt(null, input.ipHash, 'ok', at);
-
-    return {
-      ok: true,
-      signIn: {
-        user: { id: user.id, email: user.email, displayName: user.displayName },
-        staff: { id: staff.id, venueId: staff.venueId, roleName: staff.roleName },
-        sessionId: created.sessionId,
-        deviceId,
-        deviceToken,
-      },
-    };
+    return { ok: true, signIn };
   }
 
-  return { request, verify };
+  async function verifyCode(input: MagicLinkCodeInput): Promise<MagicLinkVerifyResult> {
+    const at = now();
+    const since = new Date(at.getTime() - windowMs);
+    const email = normaliseEmail(input.email);
+    const subjectKey = sha256(email).toString('hex');
+
+    const ipFailures =
+      input.ipHash === null
+        ? 0
+        : await countRequestsFromIp(pool, 'magic_link', 'code_wrong', input.ipHash, since);
+    if (ipFailures >= CODE_IP_ATTEMPTS) {
+      await recordAttempt(subjectKey, input.ipHash, 'rate_limited', at);
+      return { ok: false, reason: 'rate_limited' };
+    }
+
+    // Every wrong answer looks the same from outside: unknown email, no link, or a
+    // mismatch. A wrong answer never reveals which one happened.
+    const wrong = async (attemptsLeft: number): Promise<MagicLinkVerifyResult> => {
+      await recordAttempt(subjectKey, input.ipHash, 'code_wrong', at);
+      return { ok: false, reason: 'invalid_code', attemptsLeft };
+    };
+
+    const user = await findActiveUserByEmail(pool, email);
+    if (!user) return wrong(CODE_LINK_ATTEMPTS - 1);
+    const link = await findLatestLinkForUser(pool, user.id);
+    if (!link) return wrong(CODE_LINK_ATTEMPTS - 1);
+
+    if (link.usedAt !== null || link.expiresAt <= at || link.codeAttempts >= CODE_LINK_ATTEMPTS) {
+      await recordAttempt(subjectKey, input.ipHash, 'expired', at);
+      return { ok: false, reason: 'link_expired' };
+    }
+
+    const staff = user.isLocked ? null : await findActiveStaffByUserId(pool, user.id);
+    if (staff === null) {
+      await recordAttempt(subjectKey, input.ipHash, 'no_access', at);
+      return { ok: false, reason: 'no_panel_access' };
+    }
+
+    // Both sides are fixed-length HMAC digests, so timingSafeEqual never throws here.
+    if (timingSafeEqual(codeHash(input.code), link.codeHash)) {
+      if (!(await consumeMagicLink(pool, link.id, at))) {
+        await recordAttempt(subjectKey, input.ipHash, 'expired', at);
+        return { ok: false, reason: 'link_expired' };
+      }
+      const signIn = await completeSignIn(user, staff, link.rememberDevice, input, at);
+      await recordAttempt(subjectKey, input.ipHash, 'ok', at);
+      return { ok: true, signIn };
+    }
+
+    const attempts = await incrementCodeAttempts(pool, link.id);
+    if (attempts >= CODE_LINK_ATTEMPTS) {
+      // The fifth wrong code spends the link as well, so the next answer is 410.
+      await invalidateOpenLinks(pool, user.id, at);
+      await recordAttempt(subjectKey, input.ipHash, 'code_wrong', at);
+      return { ok: false, reason: 'link_expired' };
+    }
+    return wrong(CODE_LINK_ATTEMPTS - attempts);
+  }
+
+  return { request, verify, verifyCode };
 }

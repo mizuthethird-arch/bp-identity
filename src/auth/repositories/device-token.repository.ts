@@ -17,6 +17,10 @@ export interface DeviceTokenRecord {
   staffEmail: string | null;
 }
 
+interface PinCountRow extends RowDataPacket {
+  pin_failed_count: number;
+}
+
 interface DeviceTokenRow extends RowDataPacket {
   device_id: string;
   venue_id: string;
@@ -163,11 +167,12 @@ export async function recordDevicePinFailure(
       WHERE device_id = ?`,
     [input.deviceId],
   );
-  const [rows] = await pool.execute<RowDataPacket[]>(
+  const [rows] = await pool.execute<PinCountRow[]>(
     'SELECT pin_failed_count FROM identity_device_tokens WHERE device_id = ?',
     [input.deviceId],
   );
-  const failures = Number(rows[0]?.pin_failed_count ?? 0);
+  // The row exists: it was just updated above.
+  const failures = (rows[0] as PinCountRow).pin_failed_count;
   if (failures < input.maxAttempts) {
     return { failures, locked: false };
   }

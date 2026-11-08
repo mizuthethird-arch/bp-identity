@@ -79,6 +79,82 @@ export async function findMagicLinkByHash(
   };
 }
 
+export interface NewMagicLinkCode {
+  magicLinkId: string;
+  codeHash: Buffer;
+  at: Date;
+}
+
+export interface LatestLinkRecord extends MagicLinkRecord {
+  codeHash: Buffer;
+  codeAttempts: number;
+}
+
+interface LatestLinkRow extends MagicLinkRow {
+  code_hash: Buffer;
+  code_attempts: number;
+}
+
+interface CodeAttemptsRow extends RowDataPacket {
+  code_attempts: number;
+}
+
+export async function insertMagicLinkCode(pool: DbPool, code: NewMagicLinkCode): Promise<void> {
+  await pool.execute(
+    `INSERT INTO identity_magic_link_codes (magic_link_id, code_hash, created_at)
+     VALUES (?, ?, ?)`,
+    [code.magicLinkId, code.codeHash, code.at],
+  );
+}
+
+/** The newest link for a person, used or not. Its code is what a typed code is checked against. */
+export async function findLatestLinkForUser(
+  pool: DbPool,
+  userId: string,
+): Promise<LatestLinkRecord | null> {
+  // Every link is created with its code, so the inner join never hides a link.
+  const [rows] = await pool.execute<LatestLinkRow[]>(
+    `SELECT l.id, l.user_id, l.remember_device, l.expires_at, l.used_at,
+            c.code_hash, c.code_attempts
+       FROM identity_magic_links l
+       JOIN identity_magic_link_codes c ON c.magic_link_id = l.id
+      WHERE l.user_id = ?
+      ORDER BY l.created_at DESC
+      LIMIT 1`,
+    [userId],
+  );
+
+  const row = rows[0];
+  if (!row) {
+    return null;
+  }
+  return {
+    id: row.id,
+    userId: row.user_id,
+    rememberDevice: row.remember_device === 1,
+    expiresAt: row.expires_at,
+    usedAt: row.used_at ?? null,
+    codeHash: row.code_hash,
+    codeAttempts: row.code_attempts,
+  };
+}
+
+/** Counts one wrong code on a link and returns the new total. */
+export async function incrementCodeAttempts(pool: DbPool, magicLinkId: string): Promise<number> {
+  await pool.execute(
+    `UPDATE identity_magic_link_codes SET code_attempts = code_attempts + 1
+      WHERE magic_link_id = ?`,
+    [magicLinkId],
+  );
+  const [rows] = await pool.execute<CodeAttemptsRow[]>(
+    'SELECT code_attempts FROM identity_magic_link_codes WHERE magic_link_id = ?',
+    [magicLinkId],
+  );
+  // The code row was just updated, so it exists.
+  const row = rows[0] as CodeAttemptsRow;
+  return row.code_attempts;
+}
+
 /**
  * Marks a link used only if it is still unused and unexpired. The single UPDATE
  * decides the race between two concurrent verifies: exactly one wins.

@@ -62,6 +62,11 @@ beforeEach(async () => {
 
 afterAll(async () => {
   await pool.query(
+    `DELETE FROM identity_magic_link_codes WHERE magic_link_id IN
+    (SELECT id FROM identity_magic_links WHERE user_id IN
+      (SELECT id FROM identity_users WHERE email LIKE '%@example.com'))`,
+  );
+  await pool.query(
     `DELETE FROM identity_magic_links WHERE user_id IN
     (SELECT id FROM identity_users WHERE email LIKE '%@example.com')`,
   );

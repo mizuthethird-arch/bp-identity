@@ -41,6 +41,7 @@ import {
   magicLinkRequestSchema,
   magicLinkVerifySchema,
   MAGIC_LINK_VALIDATION_MESSAGE,
+  MAGIC_LINK_VERIFY_VALIDATION_MESSAGE,
 } from '../auth/dto/magic-link-request.dto.js';
 import type { MagicLinkService } from '../auth/magic-link.service.js';
 import { pickLocale } from '../mail/templates/staff-magic-link.js';
@@ -403,21 +404,40 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         res.setHeader('Cache-Control', 'no-store');
         const parsed = magicLinkVerifySchema.safeParse(req.body);
         if (!parsed.success) {
-          res.status(400).json({ error: { code: 'invalid_link', message: 'Link is not valid' } });
+          res.status(400).json({
+            error: { code: 'VALIDATION_ERROR', message: MAGIC_LINK_VERIFY_VALIDATION_MESSAGE },
+          });
           return;
         }
 
         const context = (req as ContextRequest).context;
         const existing = parseCookies(req.headers.cookie).get(deviceSpec.name);
-        const result = await deps.magicLinks.verify({
-          token: parsed.data.token,
+        const signInInput = {
           ipHash: context.ipHash,
           userAgent: context.userAgent,
           existingDeviceToken: existing === undefined || existing === '' ? null : existing,
-        });
+        };
+        const body = parsed.data;
+        const result =
+          'token' in body
+            ? await deps.magicLinks.verify(body.token, signInInput)
+            : await deps.magicLinks.verifyCode({
+                ...signInInput,
+                email: body.email,
+                code: body.code,
+              });
         if (!result.ok) {
           if (result.reason === 'invalid_link') {
             res.status(400).json({ error: { code: 'invalid_link', message: 'Link is not valid' } });
+          } else if (result.reason === 'invalid_code') {
+            res.status(400).json({
+              error: { code: 'invalid_code', message: 'Code is not valid' },
+              attempts_left: result.attemptsLeft ?? 0,
+            });
+          } else if (result.reason === 'rate_limited') {
+            res.status(429).json({
+              error: { code: 'RATE_LIMITED', message: 'Too many attempts. Try again later.' },
+            });
           } else if (result.reason === 'link_expired') {
             res
               .status(410)

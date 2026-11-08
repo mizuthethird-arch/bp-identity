@@ -11,6 +11,7 @@ const signingKey = {
 };
 
 const validSource = {
+  MAGIC_LINK_CODE_PEPPER: 'test-pepper-with-at-least-32-characters',
   DB_HOST: 'db',
   DB_USER: 'app',
   DB_PASSWORD: 'super-secret-value',
