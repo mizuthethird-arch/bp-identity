@@ -45,6 +45,7 @@ const liveRow: SessionRecord = {
   expiresAt: new Date(NOW.getTime() + 60_000),
   lastSeenAt: NOW,
   revokedAt: null,
+  deviceId: null,
 };
 
 describe('session.service', () => {

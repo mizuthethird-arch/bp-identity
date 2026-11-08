@@ -75,6 +75,7 @@ describe('findSessionById', () => {
       expires_at: expiresAt,
       last_seen_at: lastSeenAt,
       revoked_at: revokedAt,
+      device_id: null,
     } as unknown as RowDataPacket;
     const execute = vi.fn().mockResolvedValue([[row], []]);
 
@@ -93,7 +94,27 @@ describe('findSessionById', () => {
       expiresAt,
       lastSeenAt,
       revokedAt,
+      deviceId: null,
     });
+  });
+
+  it('maps device_id to deviceId for a session opened from a remembered device', async () => {
+    const row = {
+      id: baseSession.id,
+      user_id: baseSession.userId,
+      staff_id: baseSession.staffId,
+      surface: 'panel',
+      auth_method: 'pin',
+      expires_at: new Date('2026-01-02T00:00:00.000Z'),
+      last_seen_at: new Date('2026-01-01T12:00:00.000Z'),
+      revoked_at: null,
+      device_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    } as unknown as RowDataPacket;
+    const execute = vi.fn().mockResolvedValue([[row], []]);
+
+    const result = await findSessionById(makeFakePool(execute), baseSession.id);
+
+    expect(result?.deviceId).toBe('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
   });
 
   it('maps a missing revoked_at to null', async () => {

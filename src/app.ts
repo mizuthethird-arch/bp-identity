@@ -108,7 +108,11 @@ export function createApp({ env, logger, pool }: AppDeps): Express {
         sessionTtlSeconds: env.STAFF_REFRESH_TTL_SECONDS,
       }),
       refreshTokens: createRefreshTokenService({ pool }),
-      devices: createDeviceTokenService({ pool, pins: createPinService({ pool }) }),
+      devices: createDeviceTokenService({
+        pool,
+        pins: createPinService({ pool }),
+        sessionCapMs: env.STAFF_REMEMBERED_REFRESH_TTL_SECONDS * 1000,
+      }),
       audit: createAuditLogger(logger),
       cookies: { prefix: env.COOKIE_NAME_PREFIX, secure: env.COOKIE_SECURE },
       signing: {

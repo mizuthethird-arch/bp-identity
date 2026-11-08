@@ -101,7 +101,12 @@ describe('remember', () => {
       rememberExpiresAt: new Date(NOW.getTime() + 90 * DAY),
       rememberedStaffId: STAFF_ID,
     });
-    expect(setSessionDevice).toHaveBeenCalledWith(POOL, SESSION_ID, NEW_DEVICE_ID);
+    expect(setSessionDevice).toHaveBeenCalledWith(
+      POOL,
+      SESSION_ID,
+      NEW_DEVICE_ID,
+      new Date(NOW.getTime() + 30 * DAY),
+    );
     expect(rotateDeviceToken).not.toHaveBeenCalled();
   });
 
@@ -126,7 +131,12 @@ describe('remember', () => {
       rememberExpiresAt: new Date(NOW.getTime() + 90 * DAY),
     });
     expect(insertDevice).not.toHaveBeenCalled();
-    expect(setSessionDevice).toHaveBeenCalledWith(POOL, SESSION_ID, OLD_DEVICE_ID);
+    expect(setSessionDevice).toHaveBeenCalledWith(
+      POOL,
+      SESSION_ID,
+      OLD_DEVICE_ID,
+      new Date(NOW.getTime() + 30 * DAY),
+    );
   });
 
   it.each([
