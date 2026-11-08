@@ -31,10 +31,12 @@ import {
 } from '../auth/staff-token.js';
 import { findUserById } from '../auth/repositories/user.repository.js';
 import { findSessionStaffById } from '../auth/repositories/session.repository.js';
-import { findStaffById } from '../auth/repositories/staff.repository.js';
+import { findStaffById, markStaffAccess } from '../auth/repositories/staff.repository.js';
 import { findVenueById } from '../auth/repositories/venue.repository.js';
-import type { DeviceTokenService } from '../auth/device-token.service.js';
+import type { DeviceTokenService, DeviceUnlockResult } from '../auth/device-token.service.js';
 import { toDeviceViewDto } from '../auth/dto/device-view.dto.js';
+import { pinRequestSchema, PIN_VALIDATION_MESSAGE } from '../auth/dto/pin-request.dto.js';
+import { setSessionDevice } from '../auth/repositories/session.repository.js';
 
 export interface StaffSigningConfig {
   keys: ReadonlyArray<SigningKey>;
@@ -136,6 +138,39 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
 
   function issueAccessToken(claims: StaffAccessClaims): Promise<string> {
     return signStaffAccessToken(claims, verifyConfig(deps), deps.accessTtlSeconds);
+  }
+
+  /** Maps a failed PIN unlock to its status and body. Attempt counts sit at the top level. */
+  function sendUnlockFailure(
+    res: Response,
+    failure: Exclude<DeviceUnlockResult, { ok: true }>,
+  ): void {
+    switch (failure.reason) {
+      case 'not_remembered':
+        res.status(404).json(DEVICE_NOT_REMEMBERED);
+        return;
+      case 'revoked':
+        res.setHeader('Set-Cookie', clearCookieHeader(deviceSpec));
+        res.status(401).json(DEVICE_REVOKED);
+        return;
+      case 'locked':
+        res.status(423).json({
+          error: { code: 'locked', message: 'PIN temporarily locked' },
+          locked_until: failure.lockedUntil.toISOString(),
+        });
+        return;
+      case 'no_pin':
+        res
+          .status(404)
+          .json({ error: { code: 'pin_not_set', message: 'No PIN is set for this person' } });
+        return;
+      case 'wrong_pin':
+        res.status(401).json({
+          error: { code: 'wrong_pin', message: 'Wrong PIN' },
+          attempts_left: failure.attemptsLeft,
+        });
+        return;
+    }
   }
 
   // ── POST /api/v1/staff/auth/login ─────────────────────────────────────────
@@ -265,6 +300,90 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         }
 
         res.status(200).json(toDeviceViewDto(lookup.device, new Date()));
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // ── POST /api/v1/staff/auth/pin ────────────────────────────────────────────
+  // Unlocks the person remembered on this device. The device comes from the
+  // bp_dev cookie only, never from a header.
+  router.post(
+    '/api/v1/staff/auth/pin',
+    csrf,
+    requestContext(),
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        res.setHeader('Cache-Control', 'no-store');
+        const parsed = pinRequestSchema.safeParse(req.body);
+        if (!parsed.success) {
+          res
+            .status(400)
+            .json({ error: { code: 'VALIDATION_ERROR', message: PIN_VALIDATION_MESSAGE } });
+          return;
+        }
+
+        const token = parseCookies(req.headers.cookie).get(deviceSpec.name);
+        if (token === undefined || token === '') {
+          res.status(404).json(DEVICE_NOT_REMEMBERED);
+          return;
+        }
+
+        const result = await deps.devices.unlock(token, parsed.data.pin);
+        if (!result.ok) {
+          sendUnlockFailure(res, result);
+          return;
+        }
+
+        const { device } = result;
+        const staff = await findStaffById(deps.pool, device.rememberedStaffId);
+        const user = staff === null ? null : await findUserById(deps.pool, staff.userId);
+        if (staff === null || user === null) {
+          res.setHeader('Set-Cookie', clearCookieHeader(deviceSpec));
+          res.status(401).json(DEVICE_REVOKED);
+          return;
+        }
+
+        const context = (req as ContextRequest).context;
+        const created = await deps.sessions.create({
+          userId: user.id,
+          staffId: staff.id,
+          ipHash: context.ipHash,
+          userAgent: context.userAgent,
+          authMethod: 'pin',
+        });
+        await setSessionDevice(deps.pool, created.sessionId, device.deviceId);
+        await markStaffAccess(deps.pool, staff.id, new Date(), 'panel');
+
+        const access = await issueAccessToken({
+          sub: user.id,
+          sid: created.sessionId,
+          stf: staff.id,
+          vid: staff.venueId,
+          rol: staff.roleName,
+          dev: device.deviceId,
+          amr: 'pin',
+        });
+        const refresh = await deps.refreshTokens.issue({
+          sessionId: created.sessionId,
+          ttlSeconds: deps.refreshTtlSeconds,
+        });
+
+        setAuthCookies(res, {
+          access,
+          refresh: refresh.token,
+          csrf: randomToken(),
+          device: result.token,
+        });
+        res
+          .status(200)
+          .json(
+            toLoginResponseDto(
+              { id: user.id, email: user.email, displayName: user.displayName },
+              { id: staff.id, venueId: staff.venueId, role: staff.roleName },
+            ),
+          );
       } catch (error) {
         next(error);
       }
