@@ -121,6 +121,22 @@ export async function revokeSession(pool: DbPool, id: string, at: Date): Promise
   return result.affectedRows === 1;
 }
 
+/** Ends every live session that was opened on the given device. Returns how many ended. */
+export async function revokeSessionsByDevice(
+  pool: DbPool,
+  deviceId: string,
+  at: Date,
+): Promise<number> {
+  const [result] = await pool.execute<ResultSetHeader>(
+    `UPDATE identity_sessions
+        SET revoked_at = ?
+      WHERE device_id = ? AND revoked_at IS NULL`,
+    [at, deviceId],
+  );
+
+  return result.affectedRows;
+}
+
 export interface SessionStaffRecord {
   userId: string;
   staffId: string;
