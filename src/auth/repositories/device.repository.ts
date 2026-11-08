@@ -1,7 +1,14 @@
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import type { DbPool } from '../../db/pool.js';
 
-export type DeviceKind = 'bar_tablet' | 'staff_phone' | 'panel_browser';
+export type DeviceKind =
+  | 'bar_tablet'
+  | 'staff_phone'
+  | 'panel_browser'
+  | 'console_tablet'
+  | 'owner_desktop'
+  | 'display_screen'
+  | 'print_bridge';
 
 export interface DeviceRecord {
   id: string;
