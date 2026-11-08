@@ -451,13 +451,6 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         }
 
         const { signIn } = result;
-        const venue = await findVenueById(deps.pool, signIn.staff.venueId);
-        if (venue === null) {
-          res.status(403).json({
-            error: { code: 'no_panel_access', message: 'No panel access for this account' },
-          });
-          return;
-        }
         const access = await issueAccessToken({
           sub: signIn.user.id,
           sid: signIn.sessionId,
@@ -476,16 +469,12 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           csrf: randomToken(),
           device: signIn.deviceToken,
         });
+        // Same body as a password sign-in, which the staff app already reads.
         res.status(200).json(
-          toMeViewDto({
-            user: signIn.user,
-            staff: signIn.staff,
-            roleName: signIn.staff.roleName,
-            permissions: await deps.permissionsForRole(signIn.staff.roleName),
-            venue,
-            deviceId: signIn.deviceId,
-            sessionId: signIn.sessionId,
-            authMethod: 'magic_link',
+          toLoginResponseDto(signIn.user, {
+            id: signIn.staff.id,
+            venueId: signIn.staff.venueId,
+            role: signIn.staff.roleName,
           }),
         );
       } catch (error) {

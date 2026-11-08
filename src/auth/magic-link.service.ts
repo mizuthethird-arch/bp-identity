@@ -40,6 +40,7 @@ import type { SessionService } from './session.service.js';
 import type { DeviceTokenService } from './device-token.service.js';
 
 const MINUTE_MS = 60 * 1000;
+const SECOND_MS = 1000;
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 const CODE_LINK_ATTEMPTS = 5;
 const CODE_IP_ATTEMPTS = 20;
@@ -58,7 +59,7 @@ export interface MagicLinkServiceDeps {
   randomToken?: () => string;
   /** Blueprint default 15 minutes. */
   linkTtlMs?: number;
-  /** Minimum wait between two requests for the same email. Default 2 minutes. */
+  /** Minimum wait between two requests for the same email. Default 30 seconds. */
   emailCooldownMs?: number;
   /** Blueprint default 10 requests per IP per window. */
   maxPerIp?: number;
@@ -132,7 +133,7 @@ export function createMagicLinkService(deps: MagicLinkServiceDeps): MagicLinkSer
   const newId = deps.newId ?? randomUUID;
   const randomToken = deps.randomToken ?? ((): string => randomBytes(32).toString('base64url'));
   const linkTtlMs = deps.linkTtlMs ?? 15 * MINUTE_MS;
-  const emailCooldownMs = deps.emailCooldownMs ?? 2 * MINUTE_MS;
+  const emailCooldownMs = deps.emailCooldownMs ?? 30 * SECOND_MS;
   const maxPerIp = deps.maxPerIp ?? 10;
   const windowMs = deps.windowMs ?? 15 * MINUTE_MS;
 

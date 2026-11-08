@@ -211,17 +211,17 @@ describe('POST /api/v1/staff/auth/magic-link (request)', () => {
     expect(mailer.sent[0]?.subject).toBe('A túa ligazón para entrar en Bar Praza');
   });
 
-  it('makes a second request for the same email wait 2 minutes', async () => {
+  it('makes a second request for the same email wait 30 seconds', async () => {
     expect((await requestLink(CUSTOMER)).status).toBe(202);
     const again = await requestLink(CUSTOMER);
     expect(again.status).toBe(429);
     expect(errorCode(again.body)).toBe('RATE_LIMITED');
   });
 
-  it('allows a new request for the same email once 2 minutes have passed', async () => {
+  it('allows a new request for the same email once 30 seconds have passed', async () => {
     await pool.query(
       `INSERT INTO identity_auth_attempts (id, kind, subject_key, ip_hash, outcome, created_at)
-       VALUES (UUID(), 'magic_link', ?, NULL, 'requested', NOW(3) - INTERVAL 3 MINUTE)`,
+       VALUES (UUID(), 'magic_link', ?, NULL, 'requested', NOW(3) - INTERVAL 40 SECOND)`,
       [createHash('sha256').update(CUSTOMER, 'utf8').digest('hex')],
     );
     expect((await requestLink(CUSTOMER)).status).toBe(202);
@@ -275,7 +275,13 @@ describe('POST /api/v1/staff/auth/magic-link/verify', () => {
     const access = cookieValue(lines, 'bp_s_at');
     expect(access).toBeTruthy();
     expect(cookieValue(lines, 'bp_s_rt')).toBeTruthy();
-    expect(res.body).toMatchObject({ user: { email: ENCARGADO } });
+    expect(res.body).toMatchObject({
+      user: { email: ENCARGADO },
+      staff: { role: 'encargado' },
+    });
+    expect(res.body).toHaveProperty('staff.id');
+    expect(res.body).toHaveProperty('staff.venueId');
+    expect(res.body).not.toHaveProperty('staff_member');
 
     const me = await request(makeApp())
       .get(ME)
