@@ -84,7 +84,7 @@ const envSchema = z
       .int()
       .min(300)
       .max(7776000)
-      .default(2592000),
+      .default(604800),
     COOKIE_SECURE: strictBoolean,
     COOKIE_NAME_PREFIX: z.enum(['', '__Host-']).optional(),
     CSRF_ALLOWED_ORIGINS: commaList,
