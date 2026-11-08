@@ -299,6 +299,9 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           return;
         }
 
+        // The PIN screen runs before any login, so no csrf cookie exists yet.
+        // Issue one here so the unlock POST can pass the double-submit check.
+        res.setHeader('Set-Cookie', serializeCookie(csrfSpec, randomToken()));
         res.status(200).json(toDeviceViewDto(lookup.device, new Date()));
       } catch (error) {
         next(error);
