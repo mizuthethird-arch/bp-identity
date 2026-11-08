@@ -4,3 +4,7 @@ coverage
 .env
 agents-brain/
 *.log
+logs/
+logs2/
+logs.zip
+logs2.zip
