@@ -9,8 +9,8 @@ import {
   rotateDeviceToken,
   type DeviceTokenRecord,
 } from './repositories/device-token.repository.js';
-import { setSessionDevice } from './repositories/session.repository.js';
-import { touchDevice, type DeviceKind } from './repositories/device.repository.js';
+import { revokeSessionsByDevice, setSessionDevice } from './repositories/session.repository.js';
+import { revokeDevice, touchDevice, type DeviceKind } from './repositories/device.repository.js';
 import type { PinService } from './pin.service.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -69,6 +69,8 @@ export interface DeviceTokenService {
   remember(input: RememberInput): Promise<RememberedDevice>;
   lookup(token: string): Promise<DeviceLookup>;
   unlock(token: string, pin: string): Promise<DeviceUnlockResult>;
+  /** Revokes the device and its sessions. Unknown or already revoked tokens do nothing. */
+  forget(token: string): Promise<void>;
 }
 
 export function hashDeviceToken(token: string): Buffer {
@@ -155,6 +157,18 @@ export function createDeviceTokenService(deps: DeviceTokenServiceDeps): DeviceTo
 
     lookup(token) {
       return lookupAt(token, now());
+    },
+
+    async forget(token) {
+      const at = now();
+      // Matches the previous hash inside its grace window too, so a rotated cookie
+      // can still forget its device.
+      const record = await findDeviceTokenByHash(pool, hashDeviceToken(token), at);
+      if (record === null || record.revokedAt !== null) {
+        return;
+      }
+      await revokeDevice(pool, record.deviceId, at);
+      await revokeSessionsByDevice(pool, record.deviceId, at);
     },
 
     async unlock(token, pin) {

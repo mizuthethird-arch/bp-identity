@@ -309,6 +309,28 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
     },
   );
 
+  // ── DELETE /api/v1/staff/auth/device ───────────────────────────────────────
+  // "Forget this device": revokes the device and its sessions, then clears the
+  // cookie. Needs no login, so the PIN screen can call it. Always 204, so a repeat
+  // is harmless.
+  router.delete(
+    '/api/v1/staff/auth/device',
+    csrf,
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        res.setHeader('Cache-Control', 'no-store');
+        const token = parseCookies(req.headers.cookie).get(deviceSpec.name);
+        if (token !== undefined && token !== '') {
+          await deps.devices.forget(token);
+        }
+        res.setHeader('Set-Cookie', clearCookieHeader(deviceSpec));
+        res.status(204).end();
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
   // ── POST /api/v1/staff/auth/pin ────────────────────────────────────────────
   // Unlocks the person remembered on this device. The device comes from the
   // bp_dev cookie only, never from a header.
