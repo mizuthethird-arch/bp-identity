@@ -16,7 +16,6 @@ import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/logi
 
 const env = parseEnv(process.env);
 const ORIGIN = 'http://127.0.0.1:5283';
-const PANEL_URL = 'http://127.0.0.1:5283';
 const CSRF_ROUTE = '/api/v1/staff/auth/csrf';
 const REQUEST = '/api/v1/staff/auth/magic-link';
 const VERIFY = '/api/v1/staff/auth/magic-link/verify';
@@ -82,7 +81,7 @@ afterAll(async () => {
 
 const makeApp = (): ReturnType<typeof createApp> =>
   createApp({
-    env: { ...env, CORS_ORIGINS: [ORIGIN], PANEL_URL },
+    env: { ...env, CORS_ORIGINS: [ORIGIN] },
     logger,
     pool,
     mailer,
@@ -139,12 +138,27 @@ async function requestLink(
     .send({ email, ...extra });
 }
 
-function tokenFromLatestEmail(): string {
+/** The link token is never sent in mail, so tests insert a link whose token they know. */
+async function linkFor(email: string, options: { rememberDevice?: boolean } = {}): Promise<string> {
+  const token = randomBytes(32).toString('base64url');
+  await insertLink(email, token, options);
+  return token;
+}
+
+function codeFromLatestEmail(): string {
   const message = mailer.sent[mailer.sent.length - 1];
-  if (!message) throw new Error('no email was sent');
-  const match = /#token=([A-Za-z0-9_-]+)/.exec(message.text);
-  if (!match?.[1]) throw new Error('email has no token link');
-  return match[1];
+  const match = /(\d{3}) (\d{3})/.exec(message?.text ?? '');
+  if (!match?.[1] || !match[2]) throw new Error('email has no code');
+  return match[1] + match[2];
+}
+
+function verifyCode(email: string, code: string): request.Test {
+  return request(makeApp())
+    .post(VERIFY)
+    .set('Origin', ORIGIN)
+    .set('X-CSRF-Token', 'verify-csrf')
+    .set('Cookie', 'bp_csrf=verify-csrf')
+    .send({ email, code });
 }
 
 function verify(token: unknown, extra: Record<string, unknown> = {}): request.Test {
@@ -188,15 +202,16 @@ describe('POST /api/v1/staff/auth/magic-link (request)', () => {
     expect(mailer.sent).toHaveLength(0);
   });
 
-  it('answers 202 and sends exactly one email with the link for a staff member', async () => {
+  it('answers 202 and sends exactly one email with the code for a staff member', async () => {
     const res = await requestLink(ENCARGADO);
     expect(res.status).toBe(202);
     expect(mailer.sent).toHaveLength(1);
     const message = mailer.sent[0];
     expect(message?.to).toBe(ENCARGADO);
-    expect(message?.subject).toBe('Tu enlace para entrar en Bar Praza');
-    expect(message?.text).toContain(`${PANEL_URL}/auth/magic#token=`);
-    expect(message?.html).toContain(`${PANEL_URL}/auth/magic#token=`);
+    expect(message?.subject).toBe('Tu código para entrar a Bar Praza');
+    expect(message?.text).toMatch(/\d{3} \d{3}/);
+    expect(message?.text).not.toContain('#token=');
+    expect(message?.html).not.toMatch(/<a\b/i);
   });
 
   it('sends nothing to a customer account that has no staff access', async () => {
@@ -208,7 +223,7 @@ describe('POST /api/v1/staff/auth/magic-link (request)', () => {
   it('answers Galician when Accept-Language asks for gl', async () => {
     const res = await requestLink(ENCARGADO, {}, { 'Accept-Language': 'gl-ES,gl;q=0.9' });
     expect(res.status).toBe(202);
-    expect(mailer.sent[0]?.subject).toBe('A túa ligazón para entrar en Bar Praza');
+    expect(mailer.sent[0]?.subject).toBe('O teu código para entrar en Bar Praza');
   });
 
   it('makes a second request for the same email wait 30 seconds', async () => {
@@ -246,28 +261,24 @@ describe('POST /api/v1/staff/auth/magic-link (request)', () => {
   });
 
   it('never writes the token or the link to the logs', async () => {
-    await requestLink(ENCARGADO);
-    const token = tokenFromLatestEmail();
+    const token = await linkFor(ENCARGADO);
     expect(logLines.join('')).not.toContain(token);
     expect(logLines.join('')).not.toContain('#token=');
   });
 
   it('invalidates an earlier link when a new one is requested', async () => {
-    await requestLink(ENCARGADO);
-    const first = tokenFromLatestEmail();
+    const first = await linkFor(ENCARGADO);
     await passCooldown(ENCARGADO);
     await requestLink(ENCARGADO);
-    const second = tokenFromLatestEmail();
 
     expect((await verify(first)).status).toBe(410);
-    expect((await verify(second)).status).toBe(200);
+    expect((await verifyCode(ENCARGADO, codeFromLatestEmail())).status).toBe(200);
   });
 });
 
 describe('POST /api/v1/staff/auth/magic-link/verify', () => {
   it('signs in with a valid link: sets session cookies and returns the me body', async () => {
-    await requestLink(ENCARGADO);
-    const token = tokenFromLatestEmail();
+    const token = await linkFor(ENCARGADO);
 
     const res = await verify(token);
     expect(res.status).toBe(200);
@@ -290,15 +301,13 @@ describe('POST /api/v1/staff/auth/magic-link/verify', () => {
   });
 
   it('sets the remembered device cookie when the link asked to remember the device', async () => {
-    await requestLink(ENCARGADO, { remember_device: true });
-    const res = await verify(tokenFromLatestEmail());
+    const res = await verify(await linkFor(ENCARGADO, { rememberDevice: true }));
     expect(res.status).toBe(200);
     expect(cookieValue(setCookies(res), DEVICE_COOKIE)).toBeTruthy();
   });
 
   it('signs in when a remembered-device cookie is already present', async () => {
-    await requestLink(ENCARGADO, { remember_device: true });
-    const first = await verify(tokenFromLatestEmail());
+    const first = await verify(await linkFor(ENCARGADO, { rememberDevice: true }));
     const deviceCookie = cookieValue(setCookies(first), DEVICE_COOKIE) ?? '';
 
     await passCooldown(ENCARGADO);
@@ -308,7 +317,7 @@ describe('POST /api/v1/staff/auth/magic-link/verify', () => {
       .set('Origin', ORIGIN)
       .set('X-CSRF-Token', 'verify-csrf')
       .set('Cookie', `bp_csrf=verify-csrf; ${DEVICE_COOKIE}=${deviceCookie}`)
-      .send({ token: tokenFromLatestEmail() });
+      .send({ token: await linkFor(ENCARGADO) });
     expect(res.status).toBe(200);
   });
 
@@ -322,8 +331,7 @@ describe('POST /api/v1/staff/auth/magic-link/verify', () => {
   });
 
   it('refuses a link that was already used with 410 link_expired', async () => {
-    await requestLink(ENCARGADO);
-    const token = tokenFromLatestEmail();
+    const token = await linkFor(ENCARGADO);
     expect((await verify(token)).status).toBe(200);
 
     const reused = await verify(token);
@@ -362,15 +370,13 @@ describe('POST /api/v1/staff/auth/magic-link/verify', () => {
   });
 
   it('never returns the token in a response body', async () => {
-    await requestLink(ENCARGADO);
-    const token = tokenFromLatestEmail();
+    const token = await linkFor(ENCARGADO);
     const res = await verify(token);
     expect(JSON.stringify(res.body)).not.toContain(token);
   });
 
   it('never writes the token to the logs during verify', async () => {
-    await requestLink(ENCARGADO);
-    const token = tokenFromLatestEmail();
+    const token = await linkFor(ENCARGADO);
     await verify(token);
     expect(logLines.join('')).not.toContain(token);
   });

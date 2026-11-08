@@ -17,7 +17,6 @@ import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/logi
 
 const env = parseEnv(process.env);
 const ORIGIN = 'http://127.0.0.1:5283';
-const PANEL_URL = 'http://127.0.0.1:5283';
 const CSRF_ROUTE = '/api/v1/staff/auth/csrf';
 const LOGIN = '/api/v1/staff/auth/login';
 const REQUEST = '/api/v1/staff/auth/magic-link';
@@ -80,7 +79,7 @@ afterAll(async () => {
 
 const makeApp = (): ReturnType<typeof createApp> =>
   createApp({
-    env: { ...env, CORS_ORIGINS: [ORIGIN], PANEL_URL },
+    env: { ...env, CORS_ORIGINS: [ORIGIN] },
     logger,
     pool,
     mailer,
@@ -137,12 +136,6 @@ function latestEmailText(): string {
   return message.text;
 }
 
-function tokenFromLatestEmail(): string {
-  const match = /#token=([A-Za-z0-9_-]+)/.exec(latestEmailText());
-  if (!match?.[1]) throw new Error('email has no token link');
-  return match[1];
-}
-
 function codeFromLatestEmail(): string {
   const match = /\b(\d{3}) (\d{3})\b/.exec(latestEmailText());
   if (!match?.[1] || !match[2]) throw new Error('email has no code');
@@ -197,7 +190,7 @@ describe('a magic-link sign-in ends in the same staff session as a password sign
     const pwdAccess = cookieValue(setCookies(pwd), 'bp_s_at') ?? '';
 
     await requestLink(ENCARGADO);
-    const link = await verifyWithToken(tokenFromLatestEmail());
+    const link = await verifyWithCode(ENCARGADO, codeFromLatestEmail());
     expect(link.status).toBe(200);
     const linkAccess = cookieValue(setCookies(link), 'bp_s_at') ?? '';
 
@@ -220,7 +213,7 @@ describe('a magic-link sign-in ends in the same staff session as a password sign
     const pwdMe = await request(makeApp()).get(ME).set('Cookie', `bp_s_at=${pwdAccess}`);
 
     await requestLink(ENCARGADO);
-    const link = await verifyWithToken(tokenFromLatestEmail());
+    const link = await verifyWithCode(ENCARGADO, codeFromLatestEmail());
     const linkAccess = cookieValue(setCookies(link), 'bp_s_at') ?? '';
     const linkMe = await request(makeApp()).get(ME).set('Cookie', `bp_s_at=${linkAccess}`);
 
@@ -253,7 +246,7 @@ describe('a magic-link sign-in ends in the same staff session as a password sign
 
   it('lets a magic-link access cookie pass the staff guard on /me', async () => {
     await requestLink(ENCARGADO);
-    const link = await verifyWithToken(tokenFromLatestEmail());
+    const link = await verifyWithCode(ENCARGADO, codeFromLatestEmail());
     const access = cookieValue(setCookies(link), 'bp_s_at') ?? '';
     expect(jwtClaims(access)['amr']).toBe('magic_link');
 
@@ -280,12 +273,12 @@ describe('a verify that does not sign in never sets cookies', () => {
       },
     ],
     [
-      'a link that was already used',
+      'a code that was already used',
       async (): Promise<request.Response> => {
         await requestLink(ENCARGADO);
-        const token = tokenFromLatestEmail();
-        await verifyWithToken(token);
-        return verifyWithToken(token);
+        const code = codeFromLatestEmail();
+        await verifyWithCode(ENCARGADO, code);
+        return verifyWithCode(ENCARGADO, code);
       },
     ],
     [

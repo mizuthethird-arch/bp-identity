@@ -15,7 +15,6 @@ import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/logi
 
 const env = parseEnv(process.env);
 const ORIGIN = 'http://127.0.0.1:5283';
-const PANEL_URL = 'http://127.0.0.1:5283';
 const CSRF_ROUTE = '/api/v1/staff/auth/csrf';
 const REQUEST = '/api/v1/staff/auth/magic-link';
 const VERIFY = '/api/v1/staff/auth/magic-link/verify';
@@ -77,7 +76,7 @@ afterAll(async () => {
 });
 
 const makeApp = (): ReturnType<typeof createApp> =>
-  createApp({ env: { ...env, CORS_ORIGINS: [ORIGIN], PANEL_URL }, logger, pool, mailer });
+  createApp({ env: { ...env, CORS_ORIGINS: [ORIGIN] }, logger, pool, mailer });
 
 function setCookies(res: { headers: Record<string, unknown> }): string[] {
   const raw = res.headers['set-cookie'];
@@ -132,22 +131,6 @@ function codeFromLatestEmail(): string {
   return first + second;
 }
 
-function tokenFromLatestEmail(): string {
-  const message = mailer.sent[mailer.sent.length - 1];
-  const match = /#token=([A-Za-z0-9_-]+)/.exec(message?.text ?? '');
-  if (!match?.[1]) throw new Error('email has no token link');
-  return match[1];
-}
-
-function verifyToken(token: string): request.Test {
-  return request(makeApp())
-    .post(VERIFY)
-    .set('Origin', ORIGIN)
-    .set('X-CSRF-Token', 'verify-csrf')
-    .set('Cookie', 'bp_csrf=verify-csrf')
-    .send({ token });
-}
-
 function verifyCode(email: string, code: string, ip?: string): request.Test {
   const req = request(makeApp())
     .post(VERIFY)
@@ -159,11 +142,13 @@ function verifyCode(email: string, code: string, ip?: string): request.Test {
 }
 
 describe('the 6-digit code in the magic-link email', () => {
-  it('sends a code and a link, and stores only a keyed hash of the code', async () => {
+  it('sends only the code, and stores only a keyed hash of it', async () => {
     await requestLink(ENCARGADO);
     const code = codeFromLatestEmail();
-    expect(mailer.sent[0]?.text).toContain(`${PANEL_URL}/auth/magic#token=`);
-    expect(mailer.sent[0]?.html).toContain(code.slice(0, 3));
+    expect(mailer.sent[0]?.text).not.toContain('http');
+    expect(mailer.sent[0]?.html).not.toMatch(/<a\b/i);
+    const cells = [...(mailer.sent[0]?.html ?? '').matchAll(/class="code-digit"[^>]*>(\d)</g)];
+    expect(cells.map((m) => m[1]).join('')).toBe(code);
 
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT c.code_hash FROM identity_magic_link_codes c
@@ -178,22 +163,17 @@ describe('the 6-digit code in the magic-link email', () => {
     expect(stored.equals(createHash('sha256').update(code).digest())).toBe(false);
   });
 
-  it('signs in with the code and then refuses the link from the same email', async () => {
+  it('signs in with the code', async () => {
     await requestLink(ENCARGADO);
-    const token = tokenFromLatestEmail();
     const res = await verifyCode(ENCARGADO, codeFromLatestEmail());
     expect(res.status).toBe(200);
     expect(cookieValue(setCookies(res), 'bp_s_at')).toBeTruthy();
-
-    const link = await verifyToken(token);
-    expect(link.status).toBe(410);
-    expect(errorCode(link.body)).toBe('link_expired');
   });
 
   it('refuses the code once the link was used', async () => {
     await requestLink(ENCARGADO);
     const code = codeFromLatestEmail();
-    expect((await verifyToken(tokenFromLatestEmail())).status).toBe(200);
+    expect((await verifyCode(ENCARGADO, code)).status).toBe(200);
 
     const res = await verifyCode(ENCARGADO, code);
     expect(res.status).toBe(410);
@@ -274,7 +254,6 @@ describe('the 6-digit code in the magic-link email', () => {
   it('never writes the code or the token to the logs or to a response body', async () => {
     await requestLink(ENCARGADO);
     const code = codeFromLatestEmail();
-    const token = tokenFromLatestEmail();
     const wrong = await verifyCode(ENCARGADO, code === '000000' ? '111111' : '000000');
     const ok = await verifyCode(ENCARGADO, code);
     expect(wrong.status).toBe(400);
@@ -282,10 +261,8 @@ describe('the 6-digit code in the magic-link email', () => {
 
     const logs = logLines.join('');
     expect(logs).not.toContain(code);
-    expect(logs).not.toContain(token);
     expect(JSON.stringify(wrong.body)).not.toContain(code);
     expect(JSON.stringify(ok.body)).not.toContain(code);
-    expect(JSON.stringify(ok.body)).not.toContain(token);
   });
 
   it('a customer without staff access gets the same 400 and no code is sent', async () => {
