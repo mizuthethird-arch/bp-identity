@@ -79,7 +79,6 @@ function makeService(): ReturnType<typeof createMagicLinkService> {
   return createMagicLinkService({
     pool: POOL,
     mailer: { send: vi.fn().mockResolvedValue(undefined) },
-    panelUrl: 'http://127.0.0.1:5283',
     codePepper: PEPPER,
     sessions: { create: vi.fn() } as never,
     devices: { clearPinLock: vi.fn(), remember: vi.fn() } as never,
@@ -125,7 +124,6 @@ describe('verifyCode when sign-in fails after the link was spent', () => {
     const service = createMagicLinkService({
       pool: POOL,
       mailer: { send: vi.fn().mockResolvedValue(undefined) },
-      panelUrl: 'http://127.0.0.1:5283',
       codePepper: PEPPER,
       sessions: sessions as never,
       devices: { clearPinLock: vi.fn(), remember: vi.fn() } as never,
@@ -152,7 +150,6 @@ describe('verifyCode when sign-in fails after the link was spent', () => {
     const service = createMagicLinkService({
       pool: POOL,
       mailer: { send: vi.fn().mockResolvedValue(undefined) },
-      panelUrl: 'http://127.0.0.1:5283',
       codePepper: PEPPER,
       sessions: sessions as never,
       devices: devices as never,

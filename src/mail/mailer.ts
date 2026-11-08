@@ -1,10 +1,19 @@
 import nodemailer from 'nodemailer';
 
+/** A file the HTML refers to by `cid:<cid>`, so it shows inline without a remote fetch. */
+export interface MailAttachment {
+  cid: string;
+  filename: string;
+  contentType: string;
+  content: Buffer;
+}
+
 export interface MailMessage {
   to: string;
   subject: string;
   text: string;
   html?: string;
+  attachments?: MailAttachment[];
 }
 
 /** What the app sends. Providers implement the same method; callers never see the provider. */
@@ -20,6 +29,7 @@ export interface MailTransport {
     subject: string;
     text: string;
     html?: string;
+    attachments?: MailAttachment[];
   }): Promise<unknown>;
 }
 
