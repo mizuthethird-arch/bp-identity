@@ -219,6 +219,12 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           ttlSeconds: deps.refreshTtlSeconds,
         });
 
+        // A password sign-in proves the person, so it clears a PIN lock on this device.
+        const deviceToken = parseCookies(req.headers.cookie).get(deviceSpec.name);
+        if (deviceToken !== undefined && deviceToken !== '') {
+          await deps.devices.clearPinLock(deviceToken, result.staff.id);
+        }
+
         let device: string | undefined;
         if (parsed.data.remember_device === true) {
           const remembered = await deps.devices.remember({

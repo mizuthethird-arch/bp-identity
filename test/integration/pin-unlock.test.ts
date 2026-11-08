@@ -204,6 +204,26 @@ describe('POST /api/v1/staff/auth/pin', () => {
     expect(res.status).toBe(200);
   });
 
+  it('a successful password login clears the device PIN lock', async () => {
+    const token = await rememberDevice();
+    for (let i = 0; i < 4; i += 1) {
+      expect((await unlock(token, '9999')).status).toBe(401);
+    }
+    expect((await unlock(token, '9999')).status).toBe(423);
+
+    const login = await request(makeApp())
+      .post(LOGIN)
+      .set('Origin', ORIGIN)
+      .set('Cookie', `${DEVICE_COOKIE}=${token}`)
+      .send({ email: EMAIL, password: PASSWORD, remember_device: true });
+    expect(login.status).toBe(200);
+    const newToken = cookieValue(setCookies(login), DEVICE_COOKIE) ?? '';
+    expect(newToken).not.toBe('');
+
+    const correct = await unlock(newToken, PIN);
+    expect(correct.status).toBe(200);
+  });
+
   it('returns 404 device_not_remembered without the device cookie', async () => {
     const res = await unlock(null, PIN);
     expect(res.status).toBe(404);
