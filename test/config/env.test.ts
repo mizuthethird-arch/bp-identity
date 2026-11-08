@@ -119,7 +119,7 @@ describe('parseEnv', () => {
       expect(env.JWT_CLOCK_SKEW_SECONDS).toBe(30);
       expect(env.STAFF_ACCESS_TTL_SECONDS).toBe(900);
       expect(env.STAFF_REFRESH_TTL_SECONDS).toBe(43200);
-      expect(env.STAFF_REMEMBERED_REFRESH_TTL_SECONDS).toBe(2592000);
+      expect(env.STAFF_REMEMBERED_REFRESH_TTL_SECONDS).toBe(604800);
       expect(env.COOKIE_SECURE).toBe(true);
       expect(env.COOKIE_NAME_PREFIX).toBe('');
       expect(env.CSRF_ALLOWED_ORIGINS).toEqual([]);
