@@ -57,7 +57,7 @@ function record(overrides: Partial<DeviceTokenRecord> = {}): DeviceTokenRecord {
 function makeService(): DeviceTokenService {
   return createDeviceTokenService({
     pool: POOL,
-    pins: { verify: vi.fn(), setPin: vi.fn() },
+    pins: { verify: vi.fn(), setPin: vi.fn(), resetLock: vi.fn() },
     now: () => NOW,
     newId: () => NEW_DEVICE_ID,
     randomToken: () => RAW_TOKEN,

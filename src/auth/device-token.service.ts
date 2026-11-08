@@ -73,6 +73,11 @@ export interface DeviceTokenService {
   unlock(token: string, pin: string): Promise<DeviceUnlockResult>;
   /** Links a session to the device and fixes its lifetime at the session cap. */
   bindSession(sessionId: string, deviceId: string): Promise<void>;
+  /**
+   * After a successful password sign-in by the remembered person, clears the device
+   * and staff PIN locks. Another person signing in clears nothing.
+   */
+  clearPinLock(token: string, staffId: string): Promise<void>;
   /** Revokes the device and its sessions. Unknown or already revoked tokens do nothing. */
   forget(token: string): Promise<void>;
 }
@@ -168,6 +173,15 @@ export function createDeviceTokenService(deps: DeviceTokenServiceDeps): DeviceTo
 
     lookup(token) {
       return lookupAt(token, now());
+    },
+
+    async clearPinLock(token, staffId) {
+      const found = await lookupAt(token, now());
+      if (!found.ok || found.device.rememberedStaffId !== staffId) {
+        return;
+      }
+      await resetDevicePinFailures(pool, found.device.deviceId);
+      await pins.resetLock(staffId);
     },
 
     async forget(token) {

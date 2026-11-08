@@ -33,6 +33,8 @@ export interface PinServiceDeps {
 export interface PinService {
   verify(staffId: string, pin: string): Promise<PinVerifyResult>;
   setPin(staffId: string, pin: string): Promise<void>;
+  /** Clears the failure count and any staff-level lock. Used after a password sign-in. */
+  resetLock(staffId: string): Promise<void>;
 }
 
 const DEFAULT_MAX_ATTEMPTS = 5;
@@ -114,5 +116,9 @@ export function createPinService(deps: PinServiceDeps): PinService {
     await setStaffPinHash(pool, staffId, Buffer.from(pinHash, 'utf8'), now());
   }
 
-  return { verify, setPin };
+  async function resetLock(staffId: string): Promise<void> {
+    await resetPinFailures(pool, staffId, now());
+  }
+
+  return { verify, setPin, resetLock };
 }
