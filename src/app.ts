@@ -123,6 +123,7 @@ export function createApp({ env, logger, pool, mailer }: AppDeps): Express {
         pool,
         mailer: mailer ?? createMailerFromEnv(env),
         panelUrl: env.PANEL_URL,
+        codePepper: env.MAGIC_LINK_CODE_PEPPER,
         sessions,
         devices,
       }),

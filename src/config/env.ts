@@ -92,6 +92,8 @@ const envSchema = z
       .default('false')
       .transform((value) => value === 'true'),
     MAIL_FROM: z.email().default('no-reply@praza.local'),
+    /** Secret that keys the six-digit magic-link code hash. Never logged. */
+    MAGIC_LINK_CODE_PEPPER: z.string().min(32),
     /** Base URL of the staff panel. Magic-link emails point here. */
     PANEL_URL: z.url().default('http://127.0.0.1:5283'),
     COOKIE_SECURE: strictBoolean,

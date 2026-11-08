@@ -6,21 +6,29 @@ export interface RenderedMail {
   html: string;
 }
 
-const COPY: Record<
-  MailLocale,
-  { subject: string; intro: string; expiry: string; ignore: string; button: string }
-> = {
+interface Copy {
+  subject: string;
+  codeLabel: string;
+  intro: string;
+  expiry: string;
+  ignore: string;
+  button: string;
+}
+
+const COPY: Record<MailLocale, Copy> = {
   es: {
     subject: 'Tu enlace para entrar en Bar Praza',
-    intro: 'Entra en Bar Praza con este enlace:',
-    expiry: 'El enlace caduca en 15 minutos y solo funciona una vez.',
+    codeLabel: 'Tu código:',
+    intro: 'O entra con este enlace:',
+    expiry: 'Caduca en 15 minutos y solo funciona una vez.',
     ignore: 'Si no lo pediste, puedes ignorar este correo.',
     button: 'Entrar en Bar Praza',
   },
   gl: {
     subject: 'A túa ligazón para entrar en Bar Praza',
-    intro: 'Entra en Bar Praza coa seguinte ligazón:',
-    expiry: 'A ligazón caduca en 15 minutos e só funciona unha vez.',
+    codeLabel: 'O teu código:',
+    intro: 'Ou entra coa seguinte ligazón:',
+    expiry: 'Caduca en 15 minutos e só funciona unha vez.',
     ignore: 'Se non o pediches, podes ignorar este correo.',
     button: 'Entrar en Bar Praza',
   },
@@ -40,14 +48,22 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
-/** The sign-in link goes in the URL fragment, so it never reaches a server log. */
-export function renderStaffMagicLink(locale: MailLocale, link: string): RenderedMail {
+/**
+ * The six-digit code is shown in large type with the link as a fallback. The link
+ * sits in the URL fragment, so it never reaches a server log.
+ */
+export function renderStaffMagicLink(locale: MailLocale, link: string, code: string): RenderedMail {
   const copy = COPY[locale];
+  const shown = `${code.slice(0, 3)} ${code.slice(3)}`;
   const safeLink = escapeHtml(link);
   return {
     subject: copy.subject,
-    text: [copy.intro, '', link, '', copy.expiry, copy.ignore].join('\n'),
+    text: [`${copy.codeLabel} ${shown}`, '', copy.intro, link, '', copy.expiry, copy.ignore].join(
+      '\n',
+    ),
     html: [
+      `<p>${copy.codeLabel}</p>`,
+      `<p style="font-size:32px;font-weight:700;letter-spacing:6px">${shown}</p>`,
       `<p>${copy.intro}</p>`,
       `<p><a href="${safeLink}">${copy.button}</a></p>`,
       `<p>${copy.expiry}</p>`,
