@@ -36,6 +36,14 @@ import { findVenueById } from '../auth/repositories/venue.repository.js';
 import type { DeviceTokenService, DeviceUnlockResult } from '../auth/device-token.service.js';
 import { toDeviceViewDto } from '../auth/dto/device-view.dto.js';
 import { pinRequestSchema, PIN_VALIDATION_MESSAGE } from '../auth/dto/pin-request.dto.js';
+import { toMeViewDto } from '../auth/dto/me-view.dto.js';
+import {
+  magicLinkRequestSchema,
+  magicLinkVerifySchema,
+  MAGIC_LINK_VALIDATION_MESSAGE,
+} from '../auth/dto/magic-link-request.dto.js';
+import type { MagicLinkService } from '../auth/magic-link.service.js';
+import { pickLocale } from '../mail/templates/staff-magic-link.js';
 
 export interface StaffSigningConfig {
   keys: ReadonlyArray<SigningKey>;
@@ -50,6 +58,7 @@ export interface StaffAuthRouterDeps {
   sessions: SessionService;
   refreshTokens: RefreshTokenService;
   devices: DeviceTokenService;
+  magicLinks: MagicLinkService;
   audit: AuditLogger;
   cookies: CookieConfig;
   signing: StaffSigningConfig;
@@ -261,19 +270,18 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           return;
         }
         res.setHeader('Cache-Control', 'no-store');
-        res.status(200).json({
-          user: { id: user.id, email: user.email, displayName: user.displayName },
-          staff_member: { id: staff.id, venueId: staff.venueId },
-          role: staff.roleName,
-          permissions: principal.permissions,
-          venue: { id: venue.id, name: venue.name },
-          device: principal.deviceId === null ? null : { id: principal.deviceId },
-          session: {
-            id: principal.sessionId,
-            surface: 'panel',
-            auth_method: principal.amr,
-          },
-        });
+        res.status(200).json(
+          toMeViewDto({
+            user,
+            staff: { id: staff.id, venueId: staff.venueId },
+            roleName: staff.roleName,
+            permissions: principal.permissions,
+            venue,
+            deviceId: principal.deviceId,
+            sessionId: principal.sessionId,
+            authMethod: principal.amr,
+          }),
+        );
       } catch (error) {
         next(error);
       }
@@ -330,6 +338,136 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         }
         res.setHeader('Set-Cookie', clearCookieHeader(deviceSpec));
         res.status(204).end();
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // ── GET /api/v1/staff/auth/csrf ────────────────────────────────────────────
+  // Issues the bp_csrf cookie for pages that run before any sign-in, such as the
+  // magic-link request form. Safe method, so no CSRF header is needed.
+  router.get('/api/v1/staff/auth/csrf', (_req: Request, res: Response): void => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Set-Cookie', serializeCookie(csrfSpec, randomToken()));
+    res.status(204).end();
+  });
+
+  // ── POST /api/v1/staff/auth/magic-link ─────────────────────────────────────
+  // Always 202 for a well-formed request, whether or not the email has an account,
+  // so the response reveals nothing about accounts. Only rate limiting differs.
+  router.post(
+    '/api/v1/staff/auth/magic-link',
+    csrf,
+    requestContext(),
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        res.setHeader('Cache-Control', 'no-store');
+        const parsed = magicLinkRequestSchema.safeParse(req.body);
+        if (!parsed.success) {
+          res
+            .status(400)
+            .json({ error: { code: 'VALIDATION_ERROR', message: MAGIC_LINK_VALIDATION_MESSAGE } });
+          return;
+        }
+
+        const context = (req as ContextRequest).context;
+        const outcome = await deps.magicLinks.request({
+          email: parsed.data.email,
+          ipHash: context.ipHash,
+          locale: pickLocale(req.headers['accept-language']),
+          rememberDevice: parsed.data.remember_device === true,
+        });
+        if (outcome === 'rate_limited') {
+          res.status(429).json({
+            error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again later.' },
+          });
+          return;
+        }
+        res.status(202).end();
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // ── POST /api/v1/staff/auth/magic-link/verify ──────────────────────────────
+  // POST, not GET, so email link scanners that open URLs do not spend the link.
+  // The token travels in the body, never in the URL, so it is not logged.
+  router.post(
+    '/api/v1/staff/auth/magic-link/verify',
+    csrf,
+    requestContext(),
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        res.setHeader('Cache-Control', 'no-store');
+        const parsed = magicLinkVerifySchema.safeParse(req.body);
+        if (!parsed.success) {
+          res.status(400).json({ error: { code: 'invalid_link', message: 'Link is not valid' } });
+          return;
+        }
+
+        const context = (req as ContextRequest).context;
+        const existing = parseCookies(req.headers.cookie).get(deviceSpec.name);
+        const result = await deps.magicLinks.verify({
+          token: parsed.data.token,
+          ipHash: context.ipHash,
+          userAgent: context.userAgent,
+          existingDeviceToken: existing === undefined || existing === '' ? null : existing,
+        });
+        if (!result.ok) {
+          if (result.reason === 'invalid_link') {
+            res.status(400).json({ error: { code: 'invalid_link', message: 'Link is not valid' } });
+          } else if (result.reason === 'link_expired') {
+            res
+              .status(410)
+              .json({ error: { code: 'link_expired', message: 'Link expired or already used' } });
+          } else {
+            res.status(403).json({
+              error: { code: 'no_panel_access', message: 'No panel access for this account' },
+            });
+          }
+          return;
+        }
+
+        const { signIn } = result;
+        const venue = await findVenueById(deps.pool, signIn.staff.venueId);
+        if (venue === null) {
+          res.status(403).json({
+            error: { code: 'no_panel_access', message: 'No panel access for this account' },
+          });
+          return;
+        }
+        const access = await issueAccessToken({
+          sub: signIn.user.id,
+          sid: signIn.sessionId,
+          stf: signIn.staff.id,
+          vid: signIn.staff.venueId,
+          rol: signIn.staff.roleName,
+          amr: 'magic_link',
+        });
+        const refresh = await deps.refreshTokens.issue({
+          sessionId: signIn.sessionId,
+          ttlSeconds: deps.refreshTtlSeconds,
+        });
+        setAuthCookies(res, {
+          access,
+          refresh: refresh.token,
+          csrf: randomToken(),
+          device: signIn.deviceToken,
+        });
+        res.status(200).json(
+          toMeViewDto({
+            user: signIn.user,
+            staff: signIn.staff,
+            roleName: signIn.staff.roleName,
+            permissions: await deps.permissionsForRole(signIn.staff.roleName),
+            venue,
+            deviceId: signIn.deviceId,
+            sessionId: signIn.sessionId,
+            authMethod: 'magic_link',
+          }),
+        );
       } catch (error) {
         next(error);
       }

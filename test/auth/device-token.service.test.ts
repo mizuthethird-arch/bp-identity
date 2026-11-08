@@ -5,6 +5,7 @@ import {
   findDeviceTokenByHash,
   insertDevice,
   insertDeviceToken,
+  resetDevicePinFailures,
   rotateDeviceToken,
   type DeviceTokenRecord,
 } from '../../src/auth/repositories/device-token.repository.js';
@@ -20,6 +21,7 @@ vi.mock('../../src/auth/repositories/device-token.repository.js', () => ({
   insertDevice: vi.fn(),
   insertDeviceToken: vi.fn(),
   rotateDeviceToken: vi.fn(),
+  resetDevicePinFailures: vi.fn(),
 }));
 vi.mock('../../src/auth/repositories/session.repository.js', () => ({
   setSessionDevice: vi.fn(),
@@ -157,6 +159,43 @@ describe('remember', () => {
     expect(result.deviceId).toBe(NEW_DEVICE_ID);
     expect(rotateDeviceToken).not.toHaveBeenCalled();
     expect(insertDevice).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('clearPinLock', () => {
+  function serviceWithPins(): { service: DeviceTokenService; resetLock: ReturnType<typeof vi.fn> } {
+    const resetLock = vi.fn();
+    const service = createDeviceTokenService({
+      pool: POOL,
+      pins: { verify: vi.fn(), setPin: vi.fn(), resetLock },
+      now: () => NOW,
+    });
+    return { service, resetLock };
+  }
+
+  it('clears nothing when the cookie is not a live device', async () => {
+    const { service, resetLock } = serviceWithPins();
+    await service.clearPinLock('unknown-token', STAFF_ID);
+    expect(resetDevicePinFailures).not.toHaveBeenCalled();
+    expect(resetLock).not.toHaveBeenCalled();
+  });
+
+  it('clears nothing when a different person signs in on the device', async () => {
+    vi.mocked(findDeviceTokenByHash).mockResolvedValue(
+      record({ rememberedStaffId: 'other-staff' }),
+    );
+    const { service, resetLock } = serviceWithPins();
+    await service.clearPinLock('live-token', STAFF_ID);
+    expect(resetDevicePinFailures).not.toHaveBeenCalled();
+    expect(resetLock).not.toHaveBeenCalled();
+  });
+
+  it('clears the device and the staff lock when the remembered person signs in', async () => {
+    vi.mocked(findDeviceTokenByHash).mockResolvedValue(record());
+    const { service, resetLock } = serviceWithPins();
+    await service.clearPinLock('live-token', STAFF_ID);
+    expect(resetDevicePinFailures).toHaveBeenCalledWith(POOL, OLD_DEVICE_ID);
+    expect(resetLock).toHaveBeenCalledWith(STAFF_ID);
   });
 });
 

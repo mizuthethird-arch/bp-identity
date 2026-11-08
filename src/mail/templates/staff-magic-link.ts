@@ -1,0 +1,57 @@
+export type MailLocale = 'es' | 'gl';
+
+export interface RenderedMail {
+  subject: string;
+  text: string;
+  html: string;
+}
+
+const COPY: Record<
+  MailLocale,
+  { subject: string; intro: string; expiry: string; ignore: string; button: string }
+> = {
+  es: {
+    subject: 'Tu enlace para entrar en Bar Praza',
+    intro: 'Entra en Bar Praza con este enlace:',
+    expiry: 'El enlace caduca en 15 minutos y solo funciona una vez.',
+    ignore: 'Si no lo pediste, puedes ignorar este correo.',
+    button: 'Entrar en Bar Praza',
+  },
+  gl: {
+    subject: 'A túa ligazón para entrar en Bar Praza',
+    intro: 'Entra en Bar Praza coa seguinte ligazón:',
+    expiry: 'A ligazón caduca en 15 minutos e só funciona unha vez.',
+    ignore: 'Se non o pediches, podes ignorar este correo.',
+    button: 'Entrar en Bar Praza',
+  },
+};
+
+/** Galician only when the first Accept-Language entry is Galician. Spanish otherwise. */
+export function pickLocale(acceptLanguage: string | undefined): MailLocale {
+  const first = acceptLanguage?.split(',')[0]?.trim().toLowerCase() ?? '';
+  return first === 'gl' || first.startsWith('gl-') ? 'gl' : 'es';
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** The sign-in link goes in the URL fragment, so it never reaches a server log. */
+export function renderStaffMagicLink(locale: MailLocale, link: string): RenderedMail {
+  const copy = COPY[locale];
+  const safeLink = escapeHtml(link);
+  return {
+    subject: copy.subject,
+    text: [copy.intro, '', link, '', copy.expiry, copy.ignore].join('\n'),
+    html: [
+      `<p>${copy.intro}</p>`,
+      `<p><a href="${safeLink}">${copy.button}</a></p>`,
+      `<p>${copy.expiry}</p>`,
+      `<p>${copy.ignore}</p>`,
+    ].join('\n'),
+  };
+}

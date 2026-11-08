@@ -92,6 +92,8 @@ const envSchema = z
       .default('false')
       .transform((value) => value === 'true'),
     MAIL_FROM: z.email().default('no-reply@praza.local'),
+    /** Base URL of the staff panel. Magic-link emails point here. */
+    PANEL_URL: z.url().default('http://127.0.0.1:5283'),
     COOKIE_SECURE: strictBoolean,
     COOKIE_NAME_PREFIX: z.enum(['', '__Host-']).optional(),
     CSRF_ALLOWED_ORIGINS: commaList,

@@ -14,6 +14,8 @@ import { createSessionService } from './auth/session.service.js';
 import { createRefreshTokenService } from './auth/refresh-token.service.js';
 import { createDeviceTokenService } from './auth/device-token.service.js';
 import { createPinService } from './auth/pin.service.js';
+import { createMagicLinkService } from './auth/magic-link.service.js';
+import { createMailerFromEnv, type Mailer } from './mail/mailer.js';
 import { createPermissionCache } from './auth/permissions.js';
 import { createAuditLogger } from './audit/audit-logger.js';
 import { importSigningKey } from './auth/signing-keys.js';
@@ -22,6 +24,8 @@ export interface AppDeps {
   env: Env;
   logger: AppLogger;
   pool: DbPool;
+  /** Defaults to the SMTP mailer built from env. Tests inject a capture. */
+  mailer?: Mailer;
 }
 
 interface SerializedRequestInput {
@@ -40,7 +44,7 @@ function isSafeRequestId(value: unknown): value is string {
   return typeof value === 'string' && HEX_UUID.test(value);
 }
 
-export function createApp({ env, logger, pool }: AppDeps): Express {
+export function createApp({ env, logger, pool, mailer }: AppDeps): Express {
   const app = express();
 
   app.disable('x-powered-by');
@@ -99,19 +103,28 @@ export function createApp({ env, logger, pool }: AppDeps): Express {
   });
 
   const permissionCache = createPermissionCache({ pool });
+  const sessions = createSessionService({
+    pool,
+    sessionTtlSeconds: env.STAFF_REFRESH_TTL_SECONDS,
+  });
+  const devices = createDeviceTokenService({
+    pool,
+    pins: createPinService({ pool }),
+    sessionCapMs: env.STAFF_REMEMBERED_REFRESH_TTL_SECONDS * 1000,
+  });
 
   app.use(
     createStaffAuthRouter({
       pool,
-      sessions: createSessionService({
-        pool,
-        sessionTtlSeconds: env.STAFF_REFRESH_TTL_SECONDS,
-      }),
+      sessions,
       refreshTokens: createRefreshTokenService({ pool }),
-      devices: createDeviceTokenService({
+      devices,
+      magicLinks: createMagicLinkService({
         pool,
-        pins: createPinService({ pool }),
-        sessionCapMs: env.STAFF_REMEMBERED_REFRESH_TTL_SECONDS * 1000,
+        mailer: mailer ?? createMailerFromEnv(env),
+        panelUrl: env.PANEL_URL,
+        sessions,
+        devices,
       }),
       audit: createAuditLogger(logger),
       cookies: { prefix: env.COOKIE_NAME_PREFIX, secure: env.COOKIE_SECURE },

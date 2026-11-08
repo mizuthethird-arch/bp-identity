@@ -1,0 +1,359 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { Writable } from 'node:stream';
+import type { RowDataPacket } from 'mysql2';
+import { createApp } from '../../src/app.js';
+import { parseEnv } from '../../src/config/env.js';
+import { createLogger } from '../../src/logger.js';
+import { createPool, type DbPool } from '../../src/db/pool.js';
+import { runMigrations } from '../../src/db/migrate.js';
+import type { Mailer, MailMessage } from '../../src/mail/mailer.js';
+import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
+
+// Magic-link sign-in against a real MySQL. Mail goes to an in-memory capture, not to
+// Mailpit, so the tests do not depend on the dev stack.
+
+const env = parseEnv(process.env);
+const ORIGIN = 'http://127.0.0.1:5283';
+const PANEL_URL = 'http://127.0.0.1:5283';
+const CSRF_ROUTE = '/api/v1/staff/auth/csrf';
+const REQUEST = '/api/v1/staff/auth/magic-link';
+const VERIFY = '/api/v1/staff/auth/magic-link/verify';
+const ME = '/api/v1/staff/auth/me';
+const DEVICE_COOKIE = '__Secure-bp_dev';
+const ENCARGADO = 'encargado@example.com';
+const CUSTOMER = 'customer@example.com';
+const INACTIVE = 'inactive_staff@example.com';
+
+class CapturingMailer implements Mailer {
+  readonly sent: MailMessage[] = [];
+
+  send(message: MailMessage): Promise<void> {
+    this.sent.push(message);
+    return Promise.resolve();
+  }
+}
+
+const mailer = new CapturingMailer();
+const logLines: string[] = [];
+const logSink = new Writable({
+  write: (chunk: Buffer, _enc, cb) => {
+    logLines.push(chunk.toString('utf8'));
+    cb();
+  },
+});
+const logger = createLogger('info', logSink);
+
+let pool: DbPool;
+
+beforeAll(async () => {
+  pool = createPool(env);
+  await runMigrations(pool);
+  await seedLoginFixtures(pool);
+});
+
+beforeEach(async () => {
+  mailer.sent.length = 0;
+  logLines.length = 0;
+  // Per-email and per-IP counters are rows here; clear them so each test starts fresh.
+  await pool.query("DELETE FROM identity_auth_attempts WHERE kind = 'magic_link'");
+});
+
+afterAll(async () => {
+  await pool.query(
+    `DELETE FROM identity_magic_links WHERE user_id IN
+    (SELECT id FROM identity_users WHERE email LIKE '%@example.com')`,
+  );
+  await pool.query(
+    `DELETE FROM identity_device_tokens WHERE device_id IN
+    (SELECT id FROM identity_devices WHERE venue_id = ?)`,
+    [VENUE_ID],
+  );
+  await pool.query(`DELETE FROM identity_devices WHERE venue_id = ?`, [VENUE_ID]);
+  await clearLoginFixtures(pool);
+  await pool.end();
+});
+
+const makeApp = (): ReturnType<typeof createApp> =>
+  createApp({
+    env: { ...env, CORS_ORIGINS: [ORIGIN], PANEL_URL },
+    logger,
+    pool,
+    mailer,
+  });
+
+function setCookies(res: { headers: Record<string, unknown> }): string[] {
+  const raw = res.headers['set-cookie'];
+  if (raw === undefined) return [];
+  if (Array.isArray(raw)) return raw.filter((v): v is string => typeof v === 'string');
+  return typeof raw === 'string' ? [raw] : [];
+}
+
+function cookieValue(lines: string[], name: string): string | undefined {
+  const line = lines.find((l) => l.startsWith(`${name}=`));
+  if (!line) return undefined;
+  return line.slice(name.length + 1).split(';')[0];
+}
+
+function errorCode(body: unknown): string | undefined {
+  return (body as { error?: { code?: string } }).error?.code;
+}
+
+function sha256(value: string): Buffer {
+  return createHash('sha256').update(value, 'utf8').digest();
+}
+
+async function csrfToken(): Promise<string> {
+  const res = await request(makeApp()).get(CSRF_ROUTE).set('Origin', ORIGIN);
+  const token = cookieValue(setCookies(res), 'bp_csrf');
+  if (token === undefined) throw new Error('csrf route did not set bp_csrf');
+  return token;
+}
+
+async function requestLink(
+  email: string,
+  extra: Record<string, unknown> = {},
+  headers: Record<string, string> = {},
+): Promise<request.Response> {
+  const csrf = await csrfToken();
+  return request(makeApp())
+    .post(REQUEST)
+    .set('Origin', ORIGIN)
+    .set('X-CSRF-Token', csrf)
+    .set('Cookie', `bp_csrf=${csrf}`)
+    .set(headers)
+    .send({ email, ...extra });
+}
+
+function tokenFromLatestEmail(): string {
+  const message = mailer.sent[mailer.sent.length - 1];
+  if (!message) throw new Error('no email was sent');
+  const match = /#token=([A-Za-z0-9_-]+)/.exec(message.text);
+  if (!match?.[1]) throw new Error('email has no token link');
+  return match[1];
+}
+
+function verify(token: unknown, extra: Record<string, unknown> = {}): request.Test {
+  return request(makeApp())
+    .post(VERIFY)
+    .set('Origin', ORIGIN)
+    .set('X-CSRF-Token', 'verify-csrf')
+    .set('Cookie', 'bp_csrf=verify-csrf')
+    .send({ token, ...extra });
+}
+
+async function insertLink(
+  email: string,
+  token: string,
+  options: { expiresAt?: Date; usedAt?: Date | null; rememberDevice?: boolean } = {},
+): Promise<void> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    'SELECT id FROM identity_users WHERE email = ?',
+    [email],
+  );
+  const userId = String(rows[0]?.id);
+  await pool.query(
+    `INSERT INTO identity_magic_links
+       (id, user_id, token_hash, remember_device, expires_at, used_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, NOW(3))`,
+    [
+      randomUUID(),
+      userId,
+      sha256(token),
+      options.rememberDevice === true ? 1 : 0,
+      options.expiresAt ?? new Date(Date.now() + 15 * 60 * 1000),
+      options.usedAt ?? null,
+    ],
+  );
+}
+
+describe('POST /api/v1/staff/auth/magic-link (request)', () => {
+  it('answers 202 and sends nothing for an unknown email', async () => {
+    const res = await requestLink('nobody@example.com');
+    expect(res.status).toBe(202);
+    expect(mailer.sent).toHaveLength(0);
+  });
+
+  it('answers 202 and sends exactly one email with the link for a staff member', async () => {
+    const res = await requestLink(ENCARGADO);
+    expect(res.status).toBe(202);
+    expect(mailer.sent).toHaveLength(1);
+    const message = mailer.sent[0];
+    expect(message?.to).toBe(ENCARGADO);
+    expect(message?.subject).toBe('Tu enlace para entrar en Bar Praza');
+    expect(message?.text).toContain(`${PANEL_URL}/auth/magic#token=`);
+    expect(message?.html).toContain(`${PANEL_URL}/auth/magic#token=`);
+  });
+
+  it('sends nothing to a customer account that has no staff access', async () => {
+    const res = await requestLink(CUSTOMER);
+    expect(res.status).toBe(202);
+    expect(mailer.sent).toHaveLength(0);
+  });
+
+  it('answers Galician when Accept-Language asks for gl', async () => {
+    const res = await requestLink(ENCARGADO, {}, { 'Accept-Language': 'gl-ES,gl;q=0.9' });
+    expect(res.status).toBe(202);
+    expect(mailer.sent[0]?.subject).toBe('A túa ligazón para entrar en Bar Praza');
+  });
+
+  it('rate limits a single email after 3 requests in 15 minutes', async () => {
+    for (let i = 0; i < 3; i += 1) {
+      expect((await requestLink(CUSTOMER)).status).toBe(202);
+    }
+    const limited = await requestLink(CUSTOMER);
+    expect(limited.status).toBe(429);
+    expect(errorCode(limited.body)).toBe('RATE_LIMITED');
+  });
+
+  it('rejects a request without the X-CSRF-Token header', async () => {
+    const csrf = await csrfToken();
+    const res = await request(makeApp())
+      .post(REQUEST)
+      .set('Origin', ORIGIN)
+      .set('Cookie', `bp_csrf=${csrf}`)
+      .send({ email: ENCARGADO });
+    expect(res.status).toBe(403);
+    expect(errorCode(res.body)).toBe('csrf');
+    expect(mailer.sent).toHaveLength(0);
+  });
+
+  it('never writes the token or the link to the logs', async () => {
+    await requestLink(ENCARGADO);
+    const token = tokenFromLatestEmail();
+    expect(logLines.join('')).not.toContain(token);
+    expect(logLines.join('')).not.toContain('#token=');
+  });
+
+  it('invalidates an earlier link when a new one is requested', async () => {
+    await requestLink(ENCARGADO);
+    const first = tokenFromLatestEmail();
+    await requestLink(ENCARGADO);
+    const second = tokenFromLatestEmail();
+
+    expect((await verify(first)).status).toBe(410);
+    expect((await verify(second)).status).toBe(200);
+  });
+});
+
+describe('POST /api/v1/staff/auth/magic-link/verify', () => {
+  it('signs in with a valid link: sets session cookies and returns the me body', async () => {
+    await requestLink(ENCARGADO);
+    const token = tokenFromLatestEmail();
+
+    const res = await verify(token);
+    expect(res.status).toBe(200);
+    const lines = setCookies(res);
+    const access = cookieValue(lines, 'bp_s_at');
+    expect(access).toBeTruthy();
+    expect(cookieValue(lines, 'bp_s_rt')).toBeTruthy();
+    expect(res.body).toMatchObject({ user: { email: ENCARGADO } });
+
+    const me = await request(makeApp())
+      .get(ME)
+      .set('Cookie', `bp_s_at=${access ?? ''}`);
+    expect(me.status).toBe(200);
+  });
+
+  it('sets the remembered device cookie when the link asked to remember the device', async () => {
+    await requestLink(ENCARGADO, { remember_device: true });
+    const res = await verify(tokenFromLatestEmail());
+    expect(res.status).toBe(200);
+    expect(cookieValue(setCookies(res), DEVICE_COOKIE)).toBeTruthy();
+  });
+
+  it('signs in when a remembered-device cookie is already present', async () => {
+    await requestLink(ENCARGADO, { remember_device: true });
+    const first = await verify(tokenFromLatestEmail());
+    const deviceCookie = cookieValue(setCookies(first), DEVICE_COOKIE) ?? '';
+
+    await requestLink(ENCARGADO);
+    const res = await request(makeApp())
+      .post(VERIFY)
+      .set('Origin', ORIGIN)
+      .set('X-CSRF-Token', 'verify-csrf')
+      .set('Cookie', `bp_csrf=verify-csrf; ${DEVICE_COOKIE}=${deviceCookie}`)
+      .send({ token: tokenFromLatestEmail() });
+    expect(res.status).toBe(200);
+  });
+
+  it('refuses a locked account with 403 no_panel_access', async () => {
+    const token = randomBytes(32).toString('base64url');
+    await insertLink('locked@example.com', token);
+
+    const res = await verify(token);
+    expect(res.status).toBe(403);
+    expect(errorCode(res.body)).toBe('no_panel_access');
+  });
+
+  it('refuses a link that was already used with 410 link_expired', async () => {
+    await requestLink(ENCARGADO);
+    const token = tokenFromLatestEmail();
+    expect((await verify(token)).status).toBe(200);
+
+    const reused = await verify(token);
+    expect(reused.status).toBe(410);
+    expect(errorCode(reused.body)).toBe('link_expired');
+  });
+
+  it('refuses an expired link with 410 link_expired', async () => {
+    const token = randomBytes(32).toString('base64url');
+    await insertLink(ENCARGADO, token, { expiresAt: new Date(Date.now() - 1000) });
+
+    const res = await verify(token);
+    expect(res.status).toBe(410);
+    expect(errorCode(res.body)).toBe('link_expired');
+  });
+
+  it('answers 400 invalid_link for an unknown token', async () => {
+    const res = await verify(randomBytes(32).toString('base64url'));
+    expect(res.status).toBe(400);
+    expect(errorCode(res.body)).toBe('invalid_link');
+  });
+
+  it('answers 400 invalid_link for a malformed token', async () => {
+    const res = await verify('not a token!');
+    expect(res.status).toBe(400);
+    expect(errorCode(res.body)).toBe('invalid_link');
+  });
+
+  it('answers 403 no_panel_access when the account is no longer an active staff member', async () => {
+    const token = randomBytes(32).toString('base64url');
+    await insertLink(INACTIVE, token);
+
+    const res = await verify(token);
+    expect(res.status).toBe(403);
+    expect(errorCode(res.body)).toBe('no_panel_access');
+  });
+
+  it('never returns the token in a response body', async () => {
+    await requestLink(ENCARGADO);
+    const token = tokenFromLatestEmail();
+    const res = await verify(token);
+    expect(JSON.stringify(res.body)).not.toContain(token);
+  });
+
+  it('never writes the token to the logs during verify', async () => {
+    await requestLink(ENCARGADO);
+    const token = tokenFromLatestEmail();
+    await verify(token);
+    expect(logLines.join('')).not.toContain(token);
+  });
+
+  it('records each verify attempt as a magic_link row in auth_attempts', async () => {
+    await verify(randomBytes(32).toString('base64url'));
+    const [rows] = await pool.query<RowDataPacket[]>(
+      "SELECT COUNT(*) AS n FROM identity_auth_attempts WHERE kind = 'magic_link'",
+    );
+    expect(Number(rows[0]?.n)).toBeGreaterThan(0);
+  });
+});
+
+describe('GET /api/v1/staff/auth/csrf', () => {
+  it('sets a bp_csrf cookie for the pre-login pages', async () => {
+    const res = await request(makeApp()).get(CSRF_ROUTE).set('Origin', ORIGIN);
+    expect(res.status).toBe(204);
+    expect(cookieValue(setCookies(res), 'bp_csrf')).toBeTruthy();
+  });
+});

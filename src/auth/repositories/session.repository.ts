@@ -2,7 +2,7 @@ import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import type { DbPool } from '../../db/pool.js';
 
 export type SessionSurface = 'panel';
-export type SessionAuthMethod = 'password' | 'pin' | 'google';
+export type SessionAuthMethod = 'password' | 'pin' | 'google' | 'magic_link';
 
 export interface NewSession {
   id: string;

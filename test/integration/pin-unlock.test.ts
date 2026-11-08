@@ -204,6 +204,20 @@ describe('POST /api/v1/staff/auth/pin', () => {
     expect(res.status).toBe(200);
   });
 
+  it('refuses a correct PIN on another device while the person is locked across devices', async () => {
+    const first = await rememberDevice();
+    const second = await rememberDevice();
+    for (let i = 0; i < 4; i += 1) {
+      expect((await unlock(first, '9999')).status).toBe(401);
+    }
+    // The fifth wrong PIN in total locks the person, so this one is already refused.
+    expect((await unlock(second, '9999')).status).toBe(423);
+
+    const correct = await unlock(second, PIN);
+    expect(correct.status).toBe(423);
+    expect(errorCode(correct.body)).toBe('locked');
+  });
+
   it('a successful password login clears the device PIN lock', async () => {
     const token = await rememberDevice();
     for (let i = 0; i < 4; i += 1) {
