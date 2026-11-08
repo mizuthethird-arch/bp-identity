@@ -95,6 +95,10 @@ interface LatestLinkRow extends MagicLinkRow {
   code_attempts: number;
 }
 
+interface CodeHashRow extends RowDataPacket {
+  code_hash: Buffer;
+}
+
 interface CodeAttemptsRow extends RowDataPacket {
   code_attempts: number;
 }
@@ -137,6 +141,25 @@ export async function findLatestLinkForUser(
     codeHash: row.code_hash,
     codeAttempts: row.code_attempts,
   };
+}
+
+/** Hashes of the codes of this person's most recent links, newest first. */
+export async function findRecentLinkCodes(pool: DbPool, userId: string): Promise<Buffer[]> {
+  const [rows] = await pool.execute<CodeHashRow[]>(
+    `SELECT c.code_hash
+       FROM identity_magic_links l
+       JOIN identity_magic_link_codes c ON c.magic_link_id = l.id
+      WHERE l.user_id = ?
+      ORDER BY l.created_at DESC
+      LIMIT 10`,
+    [userId],
+  );
+  return rows.map((row) => row.code_hash);
+}
+
+/** Undoes a spend: used when sign-in fails after the link was marked used. */
+export async function releaseMagicLink(pool: DbPool, id: string): Promise<void> {
+  await pool.execute('UPDATE identity_magic_links SET used_at = NULL WHERE id = ?', [id]);
 }
 
 /** Counts one wrong code on a link and returns the new total. */

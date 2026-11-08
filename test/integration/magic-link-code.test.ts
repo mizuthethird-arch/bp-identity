@@ -96,6 +96,14 @@ function errorCode(body: unknown): string | undefined {
   return (body as { error?: { code?: string } }).error?.code;
 }
 
+/** Simulates the 2-minute cooldown passing for one email, so a second request is allowed. */
+async function passCooldown(email: string): Promise<void> {
+  await pool.query(
+    "DELETE FROM identity_auth_attempts WHERE kind = 'magic_link' AND outcome = 'requested' AND subject_key = ?",
+    [createHash('sha256').update(email, 'utf8').digest('hex')],
+  );
+}
+
 async function csrfToken(): Promise<string> {
   const res = await request(makeApp()).get(CSRF_ROUTE).set('Origin', ORIGIN);
   const token = cookieValue(setCookies(res), 'bp_csrf');
@@ -224,15 +232,26 @@ describe('the 6-digit code in the magic-link email', () => {
   it('a new request makes the old code stop working', async () => {
     await requestLink(ENCARGADO);
     const oldCode = codeFromLatestEmail();
+    await passCooldown(ENCARGADO);
     await requestLink(ENCARGADO);
     const newCode = codeFromLatestEmail();
 
     if (oldCode !== newCode) {
       const stale = await verifyCode(ENCARGADO, oldCode);
-      expect(stale.status).toBe(400);
-      expect(errorCode(stale.body)).toBe('invalid_code');
+      expect(stale.status).toBe(410);
+      expect(errorCode(stale.body)).toBe('link_expired');
     }
     expect((await verifyCode(ENCARGADO, newCode)).status).toBe(200);
+  });
+
+  it('lets exactly one of two parallel verifies with the correct code sign in', async () => {
+    await requestLink(ENCARGADO);
+    const code = codeFromLatestEmail();
+    const [first, second] = await Promise.all([
+      verifyCode(ENCARGADO, code),
+      verifyCode(ENCARGADO, code),
+    ]);
+    expect([first.status, second.status].sort()).toEqual([200, 410]);
   });
 
   it('strips spaces from the code before comparing', async () => {
