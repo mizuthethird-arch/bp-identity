@@ -4,22 +4,32 @@ import {
   findDeviceTokenByHash,
   insertDevice,
   insertDeviceToken,
+  recordDevicePinFailure,
+  resetDevicePinFailures,
   rotateDeviceToken,
   type DeviceTokenRecord,
 } from './repositories/device-token.repository.js';
 import { setSessionDevice } from './repositories/session.repository.js';
-import type { DeviceKind } from './repositories/device.repository.js';
+import { touchDevice, type DeviceKind } from './repositories/device.repository.js';
+import type { PinService } from './pin.service.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
 
 export interface DeviceTokenServiceDeps {
   pool: DbPool;
+  /** Verifies the remembered person's PIN. The staff-level lock lives there. */
+  pins: PinService;
   /** Sliding idle expiry, extended on each successful use. Blueprint default 30 days. */
   idleTtlMs?: number;
   /** Hard limit for "remembered" state. Blueprint default 90 days. */
   rememberTtlMs?: number;
   /** How long a rotated token stays accepted. Blueprint default 60 seconds. */
   rotationGraceMs?: number;
+  /** Wrong PINs on one device before it locks. Blueprint default 5. */
+  maxPinAttempts?: number;
+  /** Device PIN lockout length. Blueprint default 15 minutes. */
+  pinLockMs?: number;
   now?: () => Date;
   newId?: () => string;
   randomToken?: () => string;
@@ -39,16 +49,26 @@ export interface RememberedDevice {
   token: string;
 }
 
+/** A device whose token is live and which has a remembered person. */
+export type LiveDevice = DeviceTokenRecord & { rememberedStaffId: string };
+
 export type DeviceLookup =
-  | { ok: true; device: DeviceTokenRecord }
+  | { ok: true; device: LiveDevice }
   /** No remembered person on this device: the client should show the email form. */
   | { ok: false; reason: 'not_remembered' }
   /** Unknown, revoked or expired: the cookie must be cleared. */
   | { ok: false; reason: 'revoked' };
 
+export type DeviceUnlockResult =
+  | { ok: true; device: LiveDevice; token: string }
+  | { ok: false; reason: 'not_remembered' | 'revoked' | 'no_pin' }
+  | { ok: false; reason: 'locked'; lockedUntil: Date }
+  | { ok: false; reason: 'wrong_pin'; attemptsLeft: number };
+
 export interface DeviceTokenService {
   remember(input: RememberInput): Promise<RememberedDevice>;
   lookup(token: string): Promise<DeviceLookup>;
+  unlock(token: string, pin: string): Promise<DeviceUnlockResult>;
 }
 
 export function hashDeviceToken(token: string): Buffer {
@@ -58,16 +78,33 @@ export function hashDeviceToken(token: string): Buffer {
 /**
  * Remembered-device tokens. The raw token only ever exists in the response cookie;
  * the database keeps its SHA-256 hash. Every write goes through here so the
- * rotation and expiry rules sit in one place.
+ * rotation, expiry and lockout rules sit in one place.
  */
 export function createDeviceTokenService(deps: DeviceTokenServiceDeps): DeviceTokenService {
-  const { pool } = deps;
+  const { pool, pins } = deps;
   const idleTtlMs = deps.idleTtlMs ?? 30 * DAY_MS;
   const rememberTtlMs = deps.rememberTtlMs ?? 90 * DAY_MS;
-  const graceMs = deps.rotationGraceMs ?? 60 * 1000;
+  const graceMs = deps.rotationGraceMs ?? MINUTE_MS;
+  const maxPinAttempts = deps.maxPinAttempts ?? 5;
+  const pinLockMs = deps.pinLockMs ?? 15 * MINUTE_MS;
   const now = deps.now ?? ((): Date => new Date());
   const newId = deps.newId ?? randomUUID;
   const randomToken = deps.randomToken ?? ((): string => randomBytes(32).toString('base64url'));
+
+  async function lookupAt(token: string, at: Date): Promise<DeviceLookup> {
+    const device = await findDeviceTokenByHash(pool, hashDeviceToken(token), at);
+    if (device === null || device.revokedAt !== null) {
+      return { ok: false, reason: 'revoked' };
+    }
+    if (device.expiresAt <= at || device.rememberExpiresAt <= at) {
+      return { ok: false, reason: 'revoked' };
+    }
+    const staffId = device.rememberedStaffId;
+    if (staffId === null || !device.staffActive) {
+      return { ok: false, reason: 'not_remembered' };
+    }
+    return { ok: true, device: { ...device, rememberedStaffId: staffId } };
+  }
 
   return {
     async remember(input) {
@@ -80,7 +117,7 @@ export function createDeviceTokenService(deps: DeviceTokenServiceDeps): DeviceTo
       const existing =
         input.existingToken === null
           ? null
-          : await findDeviceTokenByHash(pool, hashDeviceToken(input.existingToken));
+          : await findDeviceTokenByHash(pool, hashDeviceToken(input.existingToken), at);
       const reusable =
         existing !== null &&
         existing.venueId === input.venueId &&
@@ -116,19 +153,56 @@ export function createDeviceTokenService(deps: DeviceTokenServiceDeps): DeviceTo
       return { deviceId, token };
     },
 
-    async lookup(token) {
+    lookup(token) {
+      return lookupAt(token, now());
+    },
+
+    async unlock(token, pin) {
       const at = now();
-      const device = await findDeviceTokenByHash(pool, hashDeviceToken(token));
-      if (device === null || device.revokedAt !== null) {
-        return { ok: false, reason: 'revoked' };
+      const found = await lookupAt(token, at);
+      if (!found.ok) {
+        return found;
       }
-      if (device.expiresAt <= at || device.rememberExpiresAt <= at) {
-        return { ok: false, reason: 'revoked' };
+      const { device } = found;
+      if (device.pinLockedUntil !== null && device.pinLockedUntil > at) {
+        // A correct PIN during an active lock is still refused, and never checked.
+        return { ok: false, reason: 'locked', lockedUntil: device.pinLockedUntil };
       }
-      if (device.rememberedStaffId === null || !device.staffActive) {
-        return { ok: false, reason: 'not_remembered' };
+
+      const verdict = await pins.verify(device.rememberedStaffId, pin);
+      if (verdict.ok) {
+        await resetDevicePinFailures(pool, device.deviceId);
+        const newToken = randomToken();
+        await rotateDeviceToken(pool, {
+          deviceId: device.deviceId,
+          newHash: hashDeviceToken(newToken),
+          prevValidUntil: new Date(at.getTime() + graceMs),
+          expiresAt: new Date(at.getTime() + idleTtlMs),
+          rememberedStaffId: device.rememberedStaffId,
+          rememberExpiresAt: device.rememberExpiresAt,
+        });
+        await touchDevice(pool, device.deviceId, at);
+        return { ok: true, device, token: newToken };
       }
-      return { ok: true, device };
+      if (verdict.reason === 'no_pin') {
+        return { ok: false, reason: 'no_pin' };
+      }
+
+      // Every failed check counts against the device, including attempts made while
+      // the person is already locked by the staff-level counter.
+      const lockUntil = new Date(at.getTime() + pinLockMs);
+      const { failures, locked } = await recordDevicePinFailure(pool, {
+        deviceId: device.deviceId,
+        maxAttempts: maxPinAttempts,
+        lockUntil,
+      });
+      if (locked) {
+        return { ok: false, reason: 'locked', lockedUntil: lockUntil };
+      }
+      if (verdict.reason === 'locked') {
+        return { ok: false, reason: 'locked', lockedUntil: verdict.lockedUntil };
+      }
+      return { ok: false, reason: 'wrong_pin', attemptsLeft: maxPinAttempts - failures };
     },
   };
 }

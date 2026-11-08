@@ -57,6 +57,7 @@ function record(overrides: Partial<DeviceTokenRecord> = {}): DeviceTokenRecord {
 function makeService(): DeviceTokenService {
   return createDeviceTokenService({
     pool: POOL,
+    pins: { verify: vi.fn(), setPin: vi.fn() },
     now: () => NOW,
     newId: () => NEW_DEVICE_ID,
     randomToken: () => RAW_TOKEN,
@@ -115,7 +116,7 @@ describe('remember', () => {
     });
 
     expect(result).toEqual({ deviceId: OLD_DEVICE_ID, token: RAW_TOKEN });
-    expect(findDeviceTokenByHash).toHaveBeenCalledWith(POOL, hashDeviceToken('old-token'));
+    expect(findDeviceTokenByHash).toHaveBeenCalledWith(POOL, hashDeviceToken('old-token'), NOW);
     expect(rotateDeviceToken).toHaveBeenCalledWith(POOL, {
       deviceId: OLD_DEVICE_ID,
       newHash: hashDeviceToken(RAW_TOKEN),

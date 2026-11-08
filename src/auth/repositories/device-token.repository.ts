@@ -103,10 +103,14 @@ export async function rotateDeviceToken(
   return result.affectedRows === 1;
 }
 
-/** Looks up a device by the SHA-256 hash of its current token. Never matches the raw token. */
+/**
+ * Looks up a device by the SHA-256 hash of its token. The current hash always
+ * matches; the previous hash matches only until its grace deadline.
+ */
 export async function findDeviceTokenByHash(
   pool: DbPool,
   tokenHash: Buffer,
+  at: Date,
 ): Promise<DeviceTokenRecord | null> {
   const [rows] = await pool.execute<DeviceTokenRow[]>(
     `SELECT t.device_id, d.venue_id, d.kind, d.name, d.revoked_at,
@@ -118,8 +122,9 @@ export async function findDeviceTokenByHash(
        LEFT JOIN identity_staff_members sm ON sm.id = t.remembered_staff_id
        LEFT JOIN identity_users u ON u.id = sm.user_id
       WHERE t.token_hash = ?
+         OR (t.prev_token_hash = ? AND t.prev_valid_until > ?)
       LIMIT 1`,
-    [tokenHash],
+    [tokenHash, tokenHash, at],
   );
 
   const row = rows[0];
@@ -141,4 +146,46 @@ export async function findDeviceTokenByHash(
     staffActive: row.staff_active === 1,
     staffEmail: row.staff_email,
   };
+}
+
+/**
+ * Counts one wrong PIN on a device. When the count reaches maxAttempts the device
+ * is locked until lockUntil and the counter starts again. Returns the count the
+ * lock decision was based on.
+ */
+export async function recordDevicePinFailure(
+  pool: DbPool,
+  input: { deviceId: string; maxAttempts: number; lockUntil: Date },
+): Promise<{ failures: number; locked: boolean }> {
+  await pool.execute(
+    `UPDATE identity_device_tokens
+        SET pin_failed_count = pin_failed_count + 1
+      WHERE device_id = ?`,
+    [input.deviceId],
+  );
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    'SELECT pin_failed_count FROM identity_device_tokens WHERE device_id = ?',
+    [input.deviceId],
+  );
+  const failures = Number(rows[0]?.pin_failed_count ?? 0);
+  if (failures < input.maxAttempts) {
+    return { failures, locked: false };
+  }
+
+  await pool.execute(
+    `UPDATE identity_device_tokens
+        SET pin_failed_count = 0, pin_locked_until = ?
+      WHERE device_id = ?`,
+    [input.lockUntil, input.deviceId],
+  );
+  return { failures, locked: true };
+}
+
+export async function resetDevicePinFailures(pool: DbPool, deviceId: string): Promise<void> {
+  await pool.execute(
+    `UPDATE identity_device_tokens
+        SET pin_failed_count = 0, pin_locked_until = NULL
+      WHERE device_id = ?`,
+    [deviceId],
+  );
 }
