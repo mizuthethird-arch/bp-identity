@@ -58,6 +58,18 @@ export async function insertSession(pool: DbPool, session: NewSession): Promise<
   );
 }
 
+/** Ties a session to the remembered device it was created from. */
+export async function setSessionDevice(
+  pool: DbPool,
+  sessionId: string,
+  deviceId: string,
+): Promise<void> {
+  await pool.execute(`UPDATE identity_sessions SET device_id = ? WHERE id = ?`, [
+    deviceId,
+    sessionId,
+  ]);
+}
+
 export async function findSessionById(pool: DbPool, id: string): Promise<SessionRecord | null> {
   const [rows] = await pool.execute<SessionRow[]>(
     `SELECT id, user_id, staff_id, surface, auth_method, expires_at, last_seen_at, revoked_at

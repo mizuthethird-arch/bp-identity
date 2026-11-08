@@ -1,4 +1,4 @@
-export type CookieKind = 'staff_access' | 'staff_refresh' | 'csrf';
+export type CookieKind = 'staff_access' | 'staff_refresh' | 'csrf' | 'device';
 
 export interface CookieSpec {
   name: string;
@@ -17,6 +17,8 @@ export interface CookieConfig {
 const DEFAULT_MAX_AGE_SECONDS = 43200;
 const STAFF_ACCESS_DEFAULT_MAX_AGE_SECONDS = 900;
 const STAFF_REFRESH_PATH = '/api/v1/staff/auth';
+/** Remembered-device cookie lifetime: 30 days, matching the blueprint's sliding idle expiry. */
+export const DEVICE_COOKIE_MAX_AGE_SECONDS = 2592000;
 
 /**
  * Builds the attributes for one auth cookie. Throws when a `__Host-` prefix would be
@@ -27,6 +29,10 @@ export function cookieSpec(
   config: CookieConfig,
   opts?: { maxAgeSeconds?: number },
 ): CookieSpec {
+  if (kind === 'device') {
+    return deviceCookieSpec(config);
+  }
+
   const { prefix, secure } = config;
   let spec: CookieSpec;
 
@@ -76,6 +82,23 @@ export function cookieSpec(
   }
 
   return spec;
+}
+
+/**
+ * The remembered-device cookie. Its path is /api/v1, which is wider than the
+ * refresh cookie's so the console device endpoints can read it too. It can never
+ * use the `__Host-` prefix (that needs Path=/), so it takes `__Secure-` only when
+ * Secure is on. Over plain HTTP in local dev the name is bare, as the spec requires.
+ */
+function deviceCookieSpec(config: CookieConfig): CookieSpec {
+  return {
+    name: config.secure ? '__Secure-bp_dev' : 'bp_dev',
+    path: '/api/v1',
+    maxAgeSeconds: DEVICE_COOKIE_MAX_AGE_SECONDS,
+    httpOnly: true,
+    sameSite: 'strict',
+    secure: config.secure,
+  };
 }
 
 /** Serializes a Set-Cookie header value. Domain is never set. */

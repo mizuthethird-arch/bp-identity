@@ -12,6 +12,7 @@ import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { createStaffAuthRouter } from './routes/staff-auth.js';
 import { createSessionService } from './auth/session.service.js';
 import { createRefreshTokenService } from './auth/refresh-token.service.js';
+import { createDeviceTokenService } from './auth/device-token.service.js';
 import { createPermissionCache } from './auth/permissions.js';
 import { createAuditLogger } from './audit/audit-logger.js';
 import { importSigningKey } from './auth/signing-keys.js';
@@ -106,6 +107,7 @@ export function createApp({ env, logger, pool }: AppDeps): Express {
         sessionTtlSeconds: env.STAFF_REFRESH_TTL_SECONDS,
       }),
       refreshTokens: createRefreshTokenService({ pool }),
+      devices: createDeviceTokenService({ pool }),
       audit: createAuditLogger(logger),
       cookies: { prefix: env.COOKIE_NAME_PREFIX, secure: env.COOKIE_SECURE },
       signing: {

@@ -33,6 +33,8 @@ import { findUserById } from '../auth/repositories/user.repository.js';
 import { findSessionStaffById } from '../auth/repositories/session.repository.js';
 import { findStaffById } from '../auth/repositories/staff.repository.js';
 import { findVenueById } from '../auth/repositories/venue.repository.js';
+import type { DeviceTokenService } from '../auth/device-token.service.js';
+import { toDeviceViewDto } from '../auth/dto/device-view.dto.js';
 
 export interface StaffSigningConfig {
   keys: ReadonlyArray<SigningKey>;
@@ -46,6 +48,7 @@ export interface StaffAuthRouterDeps {
   pool: DbPool;
   sessions: SessionService;
   refreshTokens: RefreshTokenService;
+  devices: DeviceTokenService;
   audit: AuditLogger;
   cookies: CookieConfig;
   signing: StaffSigningConfig;
@@ -64,6 +67,8 @@ interface AuthCookieValues {
   access: string;
   refresh: string;
   csrf: string;
+  /** Raw remembered-device token. Set only when the login asked to remember the device. */
+  device?: string | undefined;
 }
 
 function verifyConfig(deps: StaffAuthRouterDeps): StaffSigningConfig {
@@ -75,6 +80,10 @@ function randomToken(): string {
 }
 
 const ERROR_SESSION_EXPIRED = { error: { code: 'session_expired', message: 'Session expired' } };
+const DEVICE_NOT_REMEMBERED = {
+  error: { code: 'device_not_remembered', message: 'This device is not remembered' },
+};
+const DEVICE_REVOKED = { error: { code: 'device_revoked', message: 'Device is no longer valid' } };
 
 export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
   const router = Router();
@@ -89,6 +98,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
   const csrfSpec: CookieSpec = cookieSpec('csrf', deps.cookies, {
     maxAgeSeconds: deps.refreshTtlSeconds,
   });
+  const deviceSpec: CookieSpec = cookieSpec('device', deps.cookies);
   const csrfCookieName = `${deps.cookies.prefix}bp_csrf`;
   const csrf = csrfProtection({
     allowedOrigins: deps.csrfAllowedOrigins,
@@ -104,11 +114,15 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
   /** Sets the access, refresh and CSRF cookies in one header. CSRF is readable by JS. */
   function setAuthCookies(res: Response, values: AuthCookieValues): void {
     res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Set-Cookie', [
+    const lines = [
       serializeCookie(accessSpec, values.access),
       serializeCookie(refreshSpec, values.refresh),
       serializeCookie(csrfSpec, values.csrf),
-    ]);
+    ];
+    if (values.device !== undefined) {
+      lines.push(serializeCookie(deviceSpec, values.device));
+    }
+    res.setHeader('Set-Cookie', lines);
   }
 
   function clearAuthCookies(res: Response): void {
@@ -171,7 +185,18 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           ttlSeconds: deps.refreshTtlSeconds,
         });
 
-        setAuthCookies(res, { access, refresh: refresh.token, csrf: randomToken() });
+        let device: string | undefined;
+        if (parsed.data.remember_device === true) {
+          const remembered = await deps.devices.remember({
+            venueId: result.staff.venueId,
+            staffId: result.staff.id,
+            sessionId: result.sessionId,
+            existingToken: parseCookies(req.headers.cookie).get(deviceSpec.name) ?? null,
+          });
+          device = remembered.token;
+        }
+
+        setAuthCookies(res, { access, refresh: refresh.token, csrf: randomToken(), device });
         res.status(200).json(toLoginResponseDto(result.user, result.staff));
       } catch (error) {
         next(error);
@@ -209,6 +234,37 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
             auth_method: principal.amr,
           },
         });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // ── GET /api/v1/staff/auth/device ──────────────────────────────────────────
+  // Reads only the bp_dev cookie. Never returns the token, device id or staff id.
+  router.get(
+    '/api/v1/staff/auth/device',
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        res.setHeader('Cache-Control', 'no-store');
+        const token = parseCookies(req.headers.cookie).get(deviceSpec.name);
+        if (token === undefined || token === '') {
+          res.status(404).json(DEVICE_NOT_REMEMBERED);
+          return;
+        }
+
+        const lookup = await deps.devices.lookup(token);
+        if (!lookup.ok && lookup.reason === 'not_remembered') {
+          res.status(404).json(DEVICE_NOT_REMEMBERED);
+          return;
+        }
+        if (!lookup.ok) {
+          res.setHeader('Set-Cookie', clearCookieHeader(deviceSpec));
+          res.status(401).json(DEVICE_REVOKED);
+          return;
+        }
+
+        res.status(200).json(toDeviceViewDto(lookup.device, new Date()));
       } catch (error) {
         next(error);
       }

@@ -6,6 +6,7 @@ export const loginRequestSchema = z.object({
     z.email().max(254),
   ),
   password: z.string().min(1).max(1024),
+  remember_device: z.boolean().optional(),
 });
 
 /** Output type: the normalised request body accepted by the login endpoint. */
