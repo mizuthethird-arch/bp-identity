@@ -24,23 +24,26 @@ export async function recordAuthAttempt(pool: DbPool, a: NewAuthAttempt): Promis
   );
 }
 
-/** Requests of one kind made for one subject (a hashed email) since a moment. */
-export async function countRequestsForSubject(
+interface LastAttemptRow extends RowDataPacket {
+  last_at: Date | null;
+}
+
+/** When a subject (a hashed email) last made a request of this kind and outcome, or null. */
+export async function lastAttemptAt(
   pool: DbPool,
   kind: AuthAttemptKind,
   outcome: string,
   subjectKey: string,
-  since: Date,
-): Promise<number> {
-  const [rows] = await pool.query<CountRow[]>(
-    `SELECT COUNT(*) AS total
+): Promise<Date | null> {
+  const [rows] = await pool.query<LastAttemptRow[]>(
+    `SELECT MAX(created_at) AS last_at
        FROM identity_auth_attempts
-      WHERE kind = ? AND outcome = ? AND subject_key = ? AND created_at >= ?`,
-    [kind, outcome, subjectKey, since],
+      WHERE kind = ? AND outcome = ? AND subject_key = ?`,
+    [kind, outcome, subjectKey],
   );
-  // COUNT(*) always returns exactly one row.
-  const row = rows[0] as CountRow;
-  return Number(row.total);
+  // MAX over no rows is one row holding NULL.
+  const row = rows[0] as LastAttemptRow;
+  return row.last_at;
 }
 
 /** Requests of one kind made from one hashed IP since a moment. */

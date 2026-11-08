@@ -109,6 +109,14 @@ function sha256(value: string): Buffer {
   return createHash('sha256').update(value, 'utf8').digest();
 }
 
+/** Simulates the 2-minute cooldown passing for one email, so a second request is allowed. */
+async function passCooldown(email: string): Promise<void> {
+  await pool.query(
+    "DELETE FROM identity_auth_attempts WHERE kind = 'magic_link' AND outcome = 'requested' AND subject_key = ?",
+    [createHash('sha256').update(email, 'utf8').digest('hex')],
+  );
+}
+
 async function csrfToken(): Promise<string> {
   const res = await request(makeApp()).get(CSRF_ROUTE).set('Origin', ORIGIN);
   const token = cookieValue(setCookies(res), 'bp_csrf');
@@ -203,13 +211,26 @@ describe('POST /api/v1/staff/auth/magic-link (request)', () => {
     expect(mailer.sent[0]?.subject).toBe('A túa ligazón para entrar en Bar Praza');
   });
 
-  it('rate limits a single email after 3 requests in 15 minutes', async () => {
-    for (let i = 0; i < 3; i += 1) {
-      expect((await requestLink(CUSTOMER)).status).toBe(202);
+  it('makes a second request for the same email wait 2 minutes', async () => {
+    expect((await requestLink(CUSTOMER)).status).toBe(202);
+    const again = await requestLink(CUSTOMER);
+    expect(again.status).toBe(429);
+    expect(errorCode(again.body)).toBe('RATE_LIMITED');
+  });
+
+  it('allows a new request for the same email once 2 minutes have passed', async () => {
+    await pool.query(
+      `INSERT INTO identity_auth_attempts (id, kind, subject_key, ip_hash, outcome, created_at)
+       VALUES (UUID(), 'magic_link', ?, NULL, 'requested', NOW(3) - INTERVAL 3 MINUTE)`,
+      [createHash('sha256').update(CUSTOMER, 'utf8').digest('hex')],
+    );
+    expect((await requestLink(CUSTOMER)).status).toBe(202);
+  });
+
+  it('allows many requests for different emails from one IP within the IP limit', async () => {
+    for (const email of ['a1@example.com', 'a2@example.com', 'a3@example.com']) {
+      expect((await requestLink(email)).status).toBe(202);
     }
-    const limited = await requestLink(CUSTOMER);
-    expect(limited.status).toBe(429);
-    expect(errorCode(limited.body)).toBe('RATE_LIMITED');
   });
 
   it('rejects a request without the X-CSRF-Token header', async () => {
@@ -234,6 +255,7 @@ describe('POST /api/v1/staff/auth/magic-link (request)', () => {
   it('invalidates an earlier link when a new one is requested', async () => {
     await requestLink(ENCARGADO);
     const first = tokenFromLatestEmail();
+    await passCooldown(ENCARGADO);
     await requestLink(ENCARGADO);
     const second = tokenFromLatestEmail();
 
@@ -273,6 +295,7 @@ describe('POST /api/v1/staff/auth/magic-link/verify', () => {
     const first = await verify(tokenFromLatestEmail());
     const deviceCookie = cookieValue(setCookies(first), DEVICE_COOKIE) ?? '';
 
+    await passCooldown(ENCARGADO);
     await requestLink(ENCARGADO);
     const res = await request(makeApp())
       .post(VERIFY)

@@ -5,6 +5,7 @@ import {
   consumeMagicLink,
   findLatestLinkForUser,
   findMagicLinkByHash,
+  releaseMagicLink,
   type LatestLinkRecord,
 } from '../../src/auth/repositories/magic-link.repository.js';
 import {
@@ -23,6 +24,9 @@ vi.mock('../../src/auth/repositories/magic-link.repository.js', () => ({
   findLatestLinkForUser: vi.fn(),
   findMagicLinkByHash: vi.fn(),
   incrementCodeAttempts: vi.fn(),
+  findRecentLinkCodes: vi.fn().mockResolvedValue([]),
+  releaseMagicLink: vi.fn(),
+
   insertMagicLink: vi.fn(),
   insertMagicLinkCode: vi.fn(),
   invalidateOpenLinks: vi.fn(),
@@ -38,7 +42,7 @@ vi.mock('../../src/auth/repositories/staff.repository.js', () => ({
 }));
 vi.mock('../../src/auth/repositories/auth-attempt.repository.js', () => ({
   recordAuthAttempt: vi.fn(),
-  countRequestsForSubject: vi.fn().mockResolvedValue(0),
+  lastAttemptAt: vi.fn().mockResolvedValue(null),
   countRequestsFromIp: vi.fn().mockResolvedValue(0),
 }));
 
@@ -104,6 +108,64 @@ describe('verify (link) when the person cannot be loaded', () => {
 
     expect(result).toEqual({ ok: false, reason: 'no_panel_access' });
     expect(consumeMagicLink).not.toHaveBeenCalled();
+  });
+});
+
+describe('verifyCode when sign-in fails after the link was spent', () => {
+  function signInReady(): void {
+    vi.mocked(findActiveUserByEmail).mockResolvedValue(user as never);
+    vi.mocked(findLatestLinkForUser).mockResolvedValue(link());
+    vi.mocked(findActiveStaffByUserId).mockResolvedValue(staff as never);
+    vi.mocked(consumeMagicLink).mockResolvedValue(true);
+  }
+
+  it('releases the link again when the session cannot be created, so the code still works', async () => {
+    signInReady();
+    const sessions = { create: vi.fn().mockRejectedValue(new Error('db down')), revoke: vi.fn() };
+    const service = createMagicLinkService({
+      pool: POOL,
+      mailer: { send: vi.fn().mockResolvedValue(undefined) },
+      panelUrl: 'http://127.0.0.1:5283',
+      codePepper: PEPPER,
+      sessions: sessions as never,
+      devices: { clearPinLock: vi.fn(), remember: vi.fn() } as never,
+      now: () => NOW,
+    });
+
+    await expect(
+      service.verifyCode({ ...SIGN_IN_INPUT, email: user.email, code: CODE }),
+    ).rejects.toThrow('db down');
+    expect(releaseMagicLink).toHaveBeenCalledWith(POOL, LINK_ID);
+    expect(sessions.revoke).not.toHaveBeenCalled();
+  });
+
+  it('revokes the new session and releases the link when linking the device fails', async () => {
+    signInReady();
+    const sessions = {
+      create: vi.fn().mockResolvedValue({ sessionId: 'session-1', expiresAt: NOW }),
+      revoke: vi.fn().mockResolvedValue(true),
+    };
+    const devices = {
+      clearPinLock: vi.fn(),
+      remember: vi.fn().mockRejectedValue(new Error('device store down')),
+    };
+    const service = createMagicLinkService({
+      pool: POOL,
+      mailer: { send: vi.fn().mockResolvedValue(undefined) },
+      panelUrl: 'http://127.0.0.1:5283',
+      codePepper: PEPPER,
+      sessions: sessions as never,
+      devices: devices as never,
+      now: () => NOW,
+    });
+
+    vi.mocked(findLatestLinkForUser).mockResolvedValue(link({ rememberDevice: true }));
+
+    await expect(
+      service.verifyCode({ ...SIGN_IN_INPUT, email: user.email, code: CODE }),
+    ).rejects.toThrow('device store down');
+    expect(sessions.revoke).toHaveBeenCalledWith('session-1');
+    expect(releaseMagicLink).toHaveBeenCalledWith(POOL, LINK_ID);
   });
 });
 
