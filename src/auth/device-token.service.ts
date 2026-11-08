@@ -26,6 +26,8 @@ export interface DeviceTokenServiceDeps {
   rememberTtlMs?: number;
   /** How long a rotated token stays accepted. Blueprint default 60 seconds. */
   rotationGraceMs?: number;
+  /** Fixed lifetime of a session opened from this device. Refresh never extends it. */
+  sessionCapMs?: number;
   /** Wrong PINs on one device before it locks. Blueprint default 5. */
   maxPinAttempts?: number;
   /** Device PIN lockout length. Blueprint default 15 minutes. */
@@ -69,6 +71,8 @@ export interface DeviceTokenService {
   remember(input: RememberInput): Promise<RememberedDevice>;
   lookup(token: string): Promise<DeviceLookup>;
   unlock(token: string, pin: string): Promise<DeviceUnlockResult>;
+  /** Links a session to the device and fixes its lifetime at the session cap. */
+  bindSession(sessionId: string, deviceId: string): Promise<void>;
   /** Revokes the device and its sessions. Unknown or already revoked tokens do nothing. */
   forget(token: string): Promise<void>;
 }
@@ -87,6 +91,7 @@ export function createDeviceTokenService(deps: DeviceTokenServiceDeps): DeviceTo
   const idleTtlMs = deps.idleTtlMs ?? 30 * DAY_MS;
   const rememberTtlMs = deps.rememberTtlMs ?? 90 * DAY_MS;
   const graceMs = deps.rotationGraceMs ?? MINUTE_MS;
+  const sessionCapMs = deps.sessionCapMs ?? 30 * DAY_MS;
   const maxPinAttempts = deps.maxPinAttempts ?? 5;
   const pinLockMs = deps.pinLockMs ?? 15 * MINUTE_MS;
   const now = deps.now ?? ((): Date => new Date());
@@ -108,7 +113,13 @@ export function createDeviceTokenService(deps: DeviceTokenServiceDeps): DeviceTo
     return { ok: true, device: { ...device, rememberedStaffId: staffId } };
   }
 
+  async function bindSession(sessionId: string, deviceId: string): Promise<void> {
+    await setSessionDevice(pool, sessionId, deviceId, new Date(now().getTime() + sessionCapMs));
+  }
+
   return {
+    bindSession,
+
     async remember(input) {
       const at = now();
       const token = randomToken();
@@ -151,7 +162,7 @@ export function createDeviceTokenService(deps: DeviceTokenServiceDeps): DeviceTo
         });
       }
 
-      await setSessionDevice(pool, input.sessionId, deviceId);
+      await bindSession(input.sessionId, deviceId);
       return { deviceId, token };
     },
 

@@ -81,6 +81,11 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
       if (!session || session.revokedAt !== null) return null;
 
       const current = now();
+      if (session.expiresAt.getTime() <= current.getTime()) return null;
+      // A session opened from a remembered device keeps the lifetime it was given
+      // when it was linked. Refresh must not slide it further.
+      if (session.deviceId !== null) return session.expiresAt;
+
       const expiresAt = new Date(current.getTime() + ttlMs);
       await touchSession(pool, sessionId, current, expiresAt);
       return expiresAt;

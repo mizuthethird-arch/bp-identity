@@ -36,7 +36,6 @@ import { findVenueById } from '../auth/repositories/venue.repository.js';
 import type { DeviceTokenService, DeviceUnlockResult } from '../auth/device-token.service.js';
 import { toDeviceViewDto } from '../auth/dto/device-view.dto.js';
 import { pinRequestSchema, PIN_VALIDATION_MESSAGE } from '../auth/dto/pin-request.dto.js';
-import { setSessionDevice } from '../auth/repositories/session.repository.js';
 
 export interface StaffSigningConfig {
   keys: ReadonlyArray<SigningKey>;
@@ -378,7 +377,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           userAgent: context.userAgent,
           authMethod: 'pin',
         });
-        await setSessionDevice(deps.pool, created.sessionId, device.deviceId);
+        await deps.devices.bindSession(created.sessionId, device.deviceId);
         await markStaffAccess(deps.pool, staff.id, new Date(), 'panel');
 
         const access = await issueAccessToken({

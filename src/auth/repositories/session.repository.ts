@@ -25,6 +25,8 @@ export interface SessionRecord {
   expiresAt: Date;
   lastSeenAt: Date;
   revokedAt: Date | null;
+  /** Set when the session was opened from a remembered device. Its expiry is then fixed. */
+  deviceId: string | null;
 }
 
 interface SessionRow extends RowDataPacket {
@@ -36,6 +38,7 @@ interface SessionRow extends RowDataPacket {
   expires_at: Date;
   last_seen_at: Date;
   revoked_at: Date | null;
+  device_id: string | null;
 }
 
 export async function insertSession(pool: DbPool, session: NewSession): Promise<void> {
@@ -58,21 +61,27 @@ export async function insertSession(pool: DbPool, session: NewSession): Promise<
   );
 }
 
-/** Ties a session to the remembered device it was created from. */
+/**
+ * Ties a session to the remembered device it was created from and fixes its expiry.
+ * Both change in one statement, so a linked session never keeps an ordinary lifetime.
+ */
 export async function setSessionDevice(
   pool: DbPool,
   sessionId: string,
   deviceId: string,
+  expiresAt: Date,
 ): Promise<void> {
-  await pool.execute(`UPDATE identity_sessions SET device_id = ? WHERE id = ?`, [
+  await pool.execute(`UPDATE identity_sessions SET device_id = ?, expires_at = ? WHERE id = ?`, [
     deviceId,
+    expiresAt,
     sessionId,
   ]);
 }
 
 export async function findSessionById(pool: DbPool, id: string): Promise<SessionRecord | null> {
   const [rows] = await pool.execute<SessionRow[]>(
-    `SELECT id, user_id, staff_id, surface, auth_method, expires_at, last_seen_at, revoked_at
+    `SELECT id, user_id, staff_id, surface, auth_method, expires_at, last_seen_at, revoked_at,
+            device_id
        FROM identity_sessions
       WHERE id = ?
       LIMIT 1`,
@@ -93,6 +102,7 @@ export async function findSessionById(pool: DbPool, id: string): Promise<Session
     expiresAt: row.expires_at,
     lastSeenAt: row.last_seen_at,
     revokedAt: row.revoked_at ?? null,
+    deviceId: row.device_id ?? null,
   };
 }
 
