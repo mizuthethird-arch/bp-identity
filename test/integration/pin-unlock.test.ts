@@ -188,6 +188,22 @@ describe('POST /api/v1/staff/auth/pin', () => {
     expect(errorCode(correct.body)).toBe('locked');
   });
 
+  it('issues a csrf cookie from GET device so a fresh PIN screen can unlock', async () => {
+    const token = await rememberDevice();
+    const read = await device(token);
+    expect(read.status).toBe(200);
+    const csrfToken = cookieValue(setCookies(read), 'bp_csrf') ?? '';
+    expect(csrfToken).not.toBe('');
+
+    const res = await request(makeApp())
+      .post(UNLOCK)
+      .set('Origin', ORIGIN)
+      .set('X-CSRF-Token', csrfToken)
+      .set('Cookie', `${DEVICE_COOKIE}=${token}; bp_csrf=${csrfToken}`)
+      .send({ pin: PIN });
+    expect(res.status).toBe(200);
+  });
+
   it('returns 404 device_not_remembered without the device cookie', async () => {
     const res = await unlock(null, PIN);
     expect(res.status).toBe(404);
