@@ -1,5 +1,6 @@
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import type { DbPool } from '../../db/pool.js';
+import type { Db } from '../../db/transaction.js';
 import type { DeviceKind } from './device.repository.js';
 
 export interface DeviceTokenRecord {
@@ -186,7 +187,7 @@ export async function recordDevicePinFailure(
   return { failures, locked: true };
 }
 
-export async function resetDevicePinFailures(pool: DbPool, deviceId: string): Promise<void> {
+export async function resetDevicePinFailures(pool: Db, deviceId: string): Promise<void> {
   await pool.execute(
     `UPDATE identity_device_tokens
         SET pin_failed_count = 0, pin_locked_until = NULL

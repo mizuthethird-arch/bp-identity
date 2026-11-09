@@ -45,6 +45,9 @@ import {
 } from '../auth/dto/magic-link-request.dto.js';
 import type { MagicLinkService } from '../auth/magic-link.service.js';
 import { pickLocale } from '../mail/templates/staff-magic-link.js';
+import { selfPinSchema, SELF_PIN_VALIDATION_MESSAGE } from '../auth/dto/self-pin.dto.js';
+import type { SelfPinService } from '../auth/self-pin.service.js';
+import { findStaffPin } from '../auth/repositories/staff-pin.repository.js';
 
 export interface StaffSigningConfig {
   keys: ReadonlyArray<SigningKey>;
@@ -68,6 +71,7 @@ export interface StaffAuthRouterDeps {
   csrfAllowedOrigins: ReadonlyArray<string>;
   /** Used by requireStaff to resolve the role name into permissions. */
   permissionsForRole: StaffAuthDeps['permissionsForRole'];
+  selfPins: SelfPinService;
 }
 
 /** Every route below mounts requestContext() or requireStaff() before its handler. */
@@ -281,6 +285,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
             deviceId: principal.deviceId,
             sessionId: principal.sessionId,
             authMethod: principal.amr,
+            hasPin: (await findStaffPin(deps.pool, principal.staffId)) !== null,
           }),
         );
       } catch (error) {
@@ -477,6 +482,76 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
             role: signIn.staff.roleName,
           }),
         );
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // ── PUT /api/v1/staff/me/pin ───────────────────────────────────────────────
+  // Forgot PIN: the person sets their own new PIN. Needs a full sign-in (password,
+  // Google or magic link), never a PIN session. Clears the staff and device lock.
+  router.put(
+    '/api/v1/staff/me/pin',
+    csrf,
+    requestContext(),
+    requireAuth,
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        res.setHeader('Cache-Control', 'no-store');
+        const principal = (req as AuthenticatedRequest).staff;
+        if (principal.amr === 'pin') {
+          res.status(403).json({
+            error: {
+              code: 'pin_session_not_allowed',
+              message: 'A PIN session cannot set a PIN. Sign in with your password or a link.',
+            },
+          });
+          return;
+        }
+
+        const parsed = selfPinSchema.safeParse(req.body);
+        if (!parsed.success) {
+          res
+            .status(400)
+            .json({ error: { code: 'VALIDATION_ERROR', message: SELF_PIN_VALIDATION_MESSAGE } });
+          return;
+        }
+
+        // Only the device this person remembered is unlocked, never another person's.
+        const context = (req as ContextRequest).context;
+        const token = parseCookies(req.headers.cookie).get(deviceSpec.name);
+        const lookup =
+          token === undefined || token === '' ? null : await deps.devices.lookup(token);
+        const deviceId =
+          lookup?.ok === true && lookup.device.rememberedStaffId === principal.staffId
+            ? lookup.device.deviceId
+            : null;
+
+        const result = await deps.selfPins.setOwnPin({
+          userId: principal.userId,
+          staffId: principal.staffId,
+          pin: parsed.data.new_pin,
+          ipHash: context.ipHash,
+          deviceId,
+        });
+        if (!result.ok && result.reason === 'rate_limited') {
+          res.status(429).json({
+            error: { code: 'RATE_LIMITED', message: 'Too many attempts. Try again later.' },
+          });
+          return;
+        }
+        if (!result.ok) {
+          res.status(422).json({
+            error: {
+              code: 'weak_pin',
+              message: 'PIN does not meet the rules',
+              reasons: result.problems,
+            },
+          });
+          return;
+        }
+        res.status(204).end();
       } catch (error) {
         next(error);
       }

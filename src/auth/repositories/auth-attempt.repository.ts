@@ -1,7 +1,8 @@
 import type { RowDataPacket } from 'mysql2';
 import type { DbPool } from '../../db/pool.js';
 
-export type AuthAttemptKind = 'login' | 'pin' | 'refresh' | 'magic_link' | 'password_reset';
+export type AuthAttemptKind =
+  'login' | 'pin' | 'refresh' | 'magic_link' | 'password_reset' | 'pin_self';
 
 export interface NewAuthAttempt {
   kind: AuthAttemptKind;

@@ -7,7 +7,8 @@ export type AuditEvent =
   | { type: 'login.rate_limited' }
   | { type: 'session.revoked'; sessionId: string; userId: string }
   | { type: 'session.rejected'; reason: 'invalid_token' | 'revoked' | 'expired' }
-  | { type: 'password.reset'; userId: string };
+  | { type: 'password.reset'; userId: string }
+  | { type: 'pin.self_reset'; staffId: string; userId: string };
 
 export interface AuditLogger {
   record(event: AuditEvent): void;
@@ -59,6 +60,11 @@ function toEntry(event: AuditEvent): AuditEntry {
       return { level: 'warn', details: { reason: event.reason } };
     case 'password.reset':
       return { level: 'info', details: { userId: event.userId } };
+    case 'pin.self_reset':
+      return {
+        level: 'info',
+        details: { staffId: event.staffId, userId: event.userId },
+      };
     default:
       throw new Error('Unknown audit event type');
   }
