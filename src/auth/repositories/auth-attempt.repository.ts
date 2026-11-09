@@ -1,7 +1,7 @@
 import type { RowDataPacket } from 'mysql2';
 import type { DbPool } from '../../db/pool.js';
 
-export type AuthAttemptKind = 'login' | 'pin' | 'refresh' | 'magic_link';
+export type AuthAttemptKind = 'login' | 'pin' | 'refresh' | 'magic_link' | 'password_reset';
 
 export interface NewAuthAttempt {
   kind: AuthAttemptKind;
@@ -79,4 +79,23 @@ export async function countRecentFailures(
 
   const row = rows[0];
   return row ? Number(row.total) : 0;
+}
+
+/** Requests of one kind made about one hashed subject (email) since a moment. */
+export async function countRequestsForSubject(
+  pool: DbPool,
+  kind: AuthAttemptKind,
+  outcome: string,
+  subjectKey: string,
+  since: Date,
+): Promise<number> {
+  const [rows] = await pool.query<CountRow[]>(
+    `SELECT COUNT(*) AS total
+       FROM identity_auth_attempts
+      WHERE kind = ? AND outcome = ? AND subject_key = ? AND created_at >= ?`,
+    [kind, outcome, subjectKey, since],
+  );
+  // COUNT(*) always returns exactly one row.
+  const row = rows[0] as CountRow;
+  return Number(row.total);
 }

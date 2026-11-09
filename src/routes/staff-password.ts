@@ -1,0 +1,133 @@
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import { requestContext, type RequestContext } from '../middleware/request-context.js';
+import { csrfProtection } from '../middleware/csrf.js';
+import {
+  passwordForgotSchema,
+  passwordResetSchema,
+  PASSWORD_FORGOT_VALIDATION_MESSAGE,
+  PASSWORD_RESET_VALIDATION_MESSAGE,
+} from '../auth/dto/password-reset.dto.js';
+import type { PasswordResetService } from '../auth/password-reset.service.js';
+import { pickLocale } from '../mail/templates/layout.js';
+
+export interface StaffPasswordRouterDeps {
+  service: PasswordResetService;
+  csrfAllowedOrigins: ReadonlyArray<string>;
+  /** Prefix of the bp_csrf cookie: '' or '__Host-'. */
+  cookiePrefix: '' | '__Host-' | undefined;
+}
+
+type ContextRequest = Request & { context: RequestContext };
+
+/**
+ * Staff forgot and reset password. Neither route sets a cookie and neither signs the
+ * person in: the reset ends every open session, and a new login is needed.
+ */
+export function createStaffPasswordRouter(deps: StaffPasswordRouterDeps): Router {
+  const router = Router();
+  const csrf = csrfProtection({
+    allowedOrigins: deps.csrfAllowedOrigins,
+    csrfCookieName: `${deps.cookiePrefix ?? ''}bp_csrf`,
+  });
+
+  // ── POST /api/v1/staff/auth/password/forgot ───────────────────────────────
+  // Always 202 for a well-formed request, whether or not the email has staff access.
+  router.post(
+    '/api/v1/staff/auth/password/forgot',
+    csrf,
+    requestContext(),
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        res.setHeader('Cache-Control', 'no-store');
+        const parsed = passwordForgotSchema.safeParse(req.body);
+        if (!parsed.success) {
+          res.status(400).json({
+            error: { code: 'VALIDATION_ERROR', message: PASSWORD_FORGOT_VALIDATION_MESSAGE },
+          });
+          return;
+        }
+
+        const context = (req as ContextRequest).context;
+        const outcome = await deps.service.forgot({
+          email: parsed.data.email,
+          ipHash: context.ipHash,
+          locale: pickLocale(req.headers['accept-language']),
+        });
+        if (outcome === 'rate_limited') {
+          res.status(429).json({
+            error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again later.' },
+          });
+          return;
+        }
+        res.status(202).end();
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // ── POST /api/v1/staff/auth/password/reset ────────────────────────────────
+  router.post(
+    '/api/v1/staff/auth/password/reset',
+    csrf,
+    requestContext(),
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        res.setHeader('Cache-Control', 'no-store');
+        const parsed = passwordResetSchema.safeParse(req.body);
+        if (!parsed.success) {
+          res.status(400).json({
+            error: { code: 'VALIDATION_ERROR', message: PASSWORD_RESET_VALIDATION_MESSAGE },
+          });
+          return;
+        }
+
+        const context = (req as ContextRequest).context;
+        const result = await deps.service.reset({
+          token: parsed.data.token,
+          newPassword: parsed.data.new_password,
+          ipHash: context.ipHash,
+          locale: pickLocale(req.headers['accept-language']),
+        });
+
+        if (result.ok) {
+          res.status(204).end();
+          return;
+        }
+        switch (result.reason) {
+          case 'invalid_link':
+            res.status(400).json({ error: { code: 'invalid_link', message: 'Link is not valid' } });
+            return;
+          case 'link_expired':
+            res
+              .status(410)
+              .json({ error: { code: 'link_expired', message: 'Link expired or already used' } });
+            return;
+          case 'no_panel_access':
+            res.status(403).json({
+              error: { code: 'no_panel_access', message: 'No panel access for this account' },
+            });
+            return;
+          case 'rate_limited':
+            res.status(429).json({
+              error: { code: 'RATE_LIMITED', message: 'Too many attempts. Try again later.' },
+            });
+            return;
+          case 'weak_password':
+            res.status(422).json({
+              error: {
+                code: 'weak_password',
+                message: 'Password does not meet the rules',
+                reasons: result.problems,
+              },
+            });
+            return;
+        }
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  return router;
+}
