@@ -15,6 +15,8 @@ import { createRefreshTokenService } from './auth/refresh-token.service.js';
 import { createDeviceTokenService } from './auth/device-token.service.js';
 import { createPinService } from './auth/pin.service.js';
 import { createMagicLinkService } from './auth/magic-link.service.js';
+import { createPasswordResetService } from './auth/password-reset.service.js';
+import { createStaffPasswordRouter } from './routes/staff-password.js';
 import { createMailerFromEnv, type Mailer } from './mail/mailer.js';
 import { createPermissionCache } from './auth/permissions.js';
 import { createAuditLogger } from './audit/audit-logger.js';
@@ -113,6 +115,9 @@ export function createApp({ env, logger, pool, mailer }: AppDeps): Express {
     sessionCapMs: env.STAFF_REMEMBERED_REFRESH_TTL_SECONDS * 1000,
   });
 
+  const staffMailer = mailer ?? createMailerFromEnv(env);
+  const staffAudit = createAuditLogger(logger);
+
   app.use(
     createStaffAuthRouter({
       pool,
@@ -121,12 +126,12 @@ export function createApp({ env, logger, pool, mailer }: AppDeps): Express {
       devices,
       magicLinks: createMagicLinkService({
         pool,
-        mailer: mailer ?? createMailerFromEnv(env),
+        mailer: staffMailer,
         codePepper: env.MAGIC_LINK_CODE_PEPPER,
         sessions,
         devices,
       }),
-      audit: createAuditLogger(logger),
+      audit: staffAudit,
       cookies: { prefix: env.COOKIE_NAME_PREFIX, secure: env.COOKIE_SECURE },
       signing: {
         keys: env.signingKeys.map(importSigningKey),
@@ -139,6 +144,19 @@ export function createApp({ env, logger, pool, mailer }: AppDeps): Express {
       refreshTtlSeconds: env.STAFF_REFRESH_TTL_SECONDS,
       csrfAllowedOrigins: allowedOrigins,
       permissionsForRole: (roleName: string) => permissionCache.get(roleName),
+    }),
+  );
+
+  app.use(
+    createStaffPasswordRouter({
+      service: createPasswordResetService({
+        pool,
+        mailer: staffMailer,
+        panelUrl: env.PANEL_URL,
+        audit: staffAudit,
+      }),
+      csrfAllowedOrigins: allowedOrigins,
+      cookiePrefix: env.COOKIE_NAME_PREFIX,
     }),
   );
 
