@@ -16,6 +16,7 @@ import { createDeviceTokenService } from './auth/device-token.service.js';
 import { createPinService } from './auth/pin.service.js';
 import { createMagicLinkService } from './auth/magic-link.service.js';
 import { createPasswordResetService } from './auth/password-reset.service.js';
+import { createSelfPinService } from './auth/self-pin.service.js';
 import { createStaffPasswordRouter } from './routes/staff-password.js';
 import { createMailerFromEnv, type Mailer } from './mail/mailer.js';
 import { createPermissionCache } from './auth/permissions.js';
@@ -118,8 +119,11 @@ export function createApp({ env, logger, pool, mailer }: AppDeps): Express {
   const staffMailer = mailer ?? createMailerFromEnv(env);
   const staffAudit = createAuditLogger(logger);
 
+  const selfPins = createSelfPinService({ pool, audit: staffAudit });
+
   app.use(
     createStaffAuthRouter({
+      selfPins,
       pool,
       sessions,
       refreshTokens: createRefreshTokenService({ pool }),

@@ -1,5 +1,6 @@
 import type { RowDataPacket } from 'mysql2';
 import type { DbPool } from '../../db/pool.js';
+import type { Db } from '../../db/transaction.js';
 
 export interface StaffPinRecord {
   staffId: string;
@@ -76,7 +77,7 @@ export async function recordPinFailure(
   return Number(row.failed_attempts);
 }
 
-export async function resetPinFailures(pool: DbPool, staffId: string, at: Date): Promise<void> {
+export async function resetPinFailures(pool: Db, staffId: string, at: Date): Promise<void> {
   await pool.execute(
     `UPDATE identity_staff_pins
         SET failed_attempts = 0,
@@ -88,7 +89,7 @@ export async function resetPinFailures(pool: DbPool, staffId: string, at: Date):
 }
 
 export async function setStaffPinHash(
-  pool: DbPool,
+  pool: Db,
   staffId: string,
   pinHash: Buffer,
   at: Date,

@@ -7,6 +7,7 @@ export interface MeViewInput {
   deviceId: string | null;
   sessionId: string;
   authMethod: string;
+  hasPin: boolean;
 }
 
 /** The body of GET /api/v1/staff/auth/me, also returned by sign-ins that end on it. */
@@ -18,6 +19,7 @@ export function toMeViewDto(input: MeViewInput): Record<string, unknown> {
     permissions: input.permissions,
     venue: { id: input.venue.id, name: input.venue.name },
     device: input.deviceId === null ? null : { id: input.deviceId },
+    has_pin: input.hasPin,
     session: {
       id: input.sessionId,
       surface: 'panel',
