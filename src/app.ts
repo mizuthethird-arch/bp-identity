@@ -147,7 +147,7 @@ export function createApp({ env, logger, pool, mailer }: AppDeps): Express {
       accessTtlSeconds: env.STAFF_ACCESS_TTL_SECONDS,
       refreshTtlSeconds: env.STAFF_REFRESH_TTL_SECONDS,
       csrfAllowedOrigins: allowedOrigins,
-      permissionsForRole: (roleName: string) => permissionCache.get(roleName),
+      permissionsForRole: (roleKey: string) => permissionCache.get(roleKey),
     }),
   );
 

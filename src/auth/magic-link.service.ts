@@ -83,7 +83,7 @@ export interface MagicLinkSignInInput {
 
 export interface MagicLinkSignIn {
   user: { id: string; email: string; displayName: string };
-  staff: { id: string; venueId: string; roleName: string };
+  staff: { id: string; venueId: string; roleKey: string };
   sessionId: string;
   /** Set only when this sign-in linked the session to a remembered device. */
   deviceId: string | null;
@@ -200,7 +200,7 @@ export function createMagicLinkService(deps: MagicLinkServiceDeps): MagicLinkSer
 
       return {
         user: { id: user.id, email: user.email, displayName: user.displayName },
-        staff: { id: staff.id, venueId: staff.venueId, roleName: staff.roleName },
+        staff: { id: staff.id, venueId: staff.venueId, roleKey: staff.roleKey },
         sessionId: created.sessionId,
         deviceId,
         deviceToken,

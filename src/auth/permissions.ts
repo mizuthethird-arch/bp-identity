@@ -1,5 +1,5 @@
 import type { DbPool } from '../db/pool.js';
-import { findPermissionsByRoleName } from './repositories/role-permission.repository.js';
+import { findPermissionsByRoleKey } from './repositories/role-permission.repository.js';
 
 export const OWNER_LOCKED_PERMISSIONS: ReadonlyArray<string> = [
   'staff.manage',
@@ -30,10 +30,10 @@ export class PermissionLockError extends Error {
  * permission. Other roles are not constrained.
  */
 export function assertRoleKeepsLockedPermissions(
-  roleName: string,
+  roleKey: string,
   permissionsAfterChange: ReadonlyArray<string>,
 ): void {
-  if (roleName !== ROLE_OWNER) return;
+  if (roleKey !== ROLE_OWNER) return;
 
   const granted = new Set(permissionsAfterChange);
   const missing = OWNER_LOCKED_PERMISSIONS.filter((permission) => !granted.has(permission));
@@ -43,8 +43,8 @@ export function assertRoleKeepsLockedPermissions(
 }
 
 export interface PermissionCache {
-  get(roleName: string): Promise<string[]>;
-  invalidate(roleName?: string): void;
+  get(roleKey: string): Promise<string[]>;
+  invalidate(roleKey?: string): void;
 }
 
 interface CacheEntry {
@@ -61,7 +61,7 @@ const DEFAULT_PERMISSION_CACHE_TTL_MS = 60_000;
  * (default 60 000 ms) after it was loaded. Role changes made by another
  * process, or by this process without a matching `invalidate` call, become
  * visible to every request within that window at the latest. Callers that
- * change a role in this process should call `invalidate(roleName)` so the
+ * change a role in this process should call `invalidate(roleKey)` so the
  * change is visible immediately here.
  *
  * Each factory call owns its own Map; caches never share state.
@@ -77,23 +77,23 @@ export function createPermissionCache(deps: {
   const entries = new Map<string, CacheEntry>();
 
   return {
-    async get(roleName) {
+    async get(roleKey) {
       const current = now();
-      const cached = entries.get(roleName);
+      const cached = entries.get(roleKey);
       if (cached && current - cached.loadedAt < ttlMs) {
         return [...cached.permissions];
       }
 
-      const permissions = await findPermissionsByRoleName(pool, roleName);
-      entries.set(roleName, { permissions, loadedAt: current });
+      const permissions = await findPermissionsByRoleKey(pool, roleKey);
+      entries.set(roleKey, { permissions, loadedAt: current });
       return [...permissions];
     },
 
-    invalidate(roleName) {
-      if (roleName === undefined) {
+    invalidate(roleKey) {
+      if (roleKey === undefined) {
         entries.clear();
       } else {
-        entries.delete(roleName);
+        entries.delete(roleKey);
       }
     },
   };

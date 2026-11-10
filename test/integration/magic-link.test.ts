@@ -288,7 +288,7 @@ describe('POST /api/v1/staff/auth/magic-link/verify', () => {
     expect(cookieValue(lines, 'bp_s_rt')).toBeTruthy();
     expect(res.body).toMatchObject({
       user: { email: ENCARGADO },
-      staff: { role: 'encargado' },
+      staff: { role: 'owner' },
     });
     expect(res.body).toHaveProperty('staff.id');
     expect(res.body).toHaveProperty('staff.venueId');

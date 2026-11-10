@@ -1,7 +1,8 @@
 export interface MeViewInput {
   user: { id: string; email: string; displayName: string };
   staff: { id: string; venueId: string };
-  roleName: string;
+  roleKey: string;
+  roleLabel: string;
   permissions: ReadonlyArray<string>;
   venue: { id: string; name: string };
   deviceId: string | null;
@@ -15,7 +16,9 @@ export function toMeViewDto(input: MeViewInput): Record<string, unknown> {
   return {
     user: { id: input.user.id, email: input.user.email, displayName: input.user.displayName },
     staff_member: { id: input.staff.id, venueId: input.staff.venueId },
-    role: input.roleName,
+    role: input.roleKey,
+    role_name: input.roleLabel,
+    display_name: input.user.displayName,
     permissions: input.permissions,
     venue: { id: input.venue.id, name: input.venue.name },
     device: input.deviceId === null ? null : { id: input.deviceId },

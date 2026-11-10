@@ -31,8 +31,8 @@ function harness(overrides: Partial<StaffAuthDeps> = {}): Harness {
     accessCookieName: COOKIE,
     verifyAccess: (token) => Promise.resolve(token === TOKEN ? CLAIMS : null),
     isSessionAndStaffActive: () => Promise.resolve(true),
-    permissionsForRole: (roleName) => {
-      roleLookups.push(roleName);
+    permissionsForRole: (roleKey) => {
+      roleLookups.push(roleKey);
       return Promise.resolve(['orders:read', 'orders:write']);
     },
     ...overrides,

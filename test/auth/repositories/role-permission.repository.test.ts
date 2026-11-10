@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { DbPool } from '../../../src/db/pool.js';
 import {
   findPermissionsByRoleId,
-  findPermissionsByRoleName,
+  findPermissionsByRoleKey,
   removePermissionFromRole,
 } from '../../../src/auth/repositories/role-permission.repository.js';
 
@@ -55,17 +55,17 @@ describe('findPermissionsByRoleId', () => {
   });
 });
 
-describe('findPermissionsByRoleName', () => {
+describe('findPermissionsByRoleKey', () => {
   it('joins identity_roles and filters on the role name', async () => {
     const query = vi.fn().mockResolvedValue([[row('audit.view')], []]);
     const execute = vi.fn();
 
-    const result = await findPermissionsByRoleName(makeFakePool(query, execute), 'owner');
+    const result = await findPermissionsByRoleKey(makeFakePool(query, execute), 'owner');
 
     const [sql, params] = query.mock.calls[0] as [string, unknown[]];
     expect(sql).toContain('FROM identity_role_permissions rp');
     expect(sql).toContain('JOIN identity_roles r ON r.id = rp.role_id');
-    expect(sql).toContain('WHERE r.name = ?');
+    expect(sql).toContain('WHERE r.`key` = ?');
     expect(sql).toContain('ORDER BY rp.permission');
     expect(params).toEqual(['owner']);
     expect(result).toEqual(['audit.view']);
@@ -80,9 +80,11 @@ describe('findPermissionsByRoleName', () => {
       ]);
     const execute = vi.fn();
 
-    await expect(findPermissionsByRoleName(makeFakePool(query, execute), 'owner')).resolves.toEqual(
-      ['audit.view', 'customers.privacy', 'devices.manage'],
-    );
+    await expect(findPermissionsByRoleKey(makeFakePool(query, execute), 'owner')).resolves.toEqual([
+      'audit.view',
+      'customers.privacy',
+      'devices.manage',
+    ]);
   });
 
   it('returns an empty array when the role has no permissions', async () => {
@@ -90,7 +92,7 @@ describe('findPermissionsByRoleName', () => {
     const execute = vi.fn();
 
     await expect(
-      findPermissionsByRoleName(makeFakePool(query, execute), 'kitchen'),
+      findPermissionsByRoleKey(makeFakePool(query, execute), 'kitchen'),
     ).resolves.toEqual([]);
   });
 });

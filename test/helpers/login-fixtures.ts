@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import argon2 from 'argon2';
 import type { RowDataPacket } from 'mysql2';
 import type { DbPool } from '../../src/db/pool.js';
+import { ROLE_IDS, seedReferenceData } from '../../src/db/seed/reference-data.js';
 
 export const VENUE_ID = '11111111-1111-1111-1111-111111111111';
-export const ROLE_ID = '22222222-2222-2222-2222-222222222222';
+export const ROLE_ID = ROLE_IDS.owner;
 const PASSWORD = 'Str0ng!Pass#1';
 
 export async function seedLoginFixtures(pool: DbPool): Promise<void> {
@@ -15,10 +16,7 @@ export async function seedLoginFixtures(pool: DbPool): Promise<void> {
     VENUE_ID,
     'Test Venue',
   ]);
-  await pool.query(`INSERT IGNORE INTO identity_roles (id, name) VALUES (?, ?)`, [
-    ROLE_ID,
-    'encargado',
-  ]);
+  await seedReferenceData(pool, VENUE_ID);
 
   // users -------------------------------------------------------------------
   const users: Array<{ id: string; email: string; locked?: boolean; badHash?: boolean }> = [

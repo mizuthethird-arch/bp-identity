@@ -18,15 +18,15 @@ export async function findPermissionsByRoleId(pool: DbPool, roleId: string): Pro
   return rows.map((row) => row.permission);
 }
 
-/** Returns the permission keys granted to the role with the given name, sorted by permission key. */
-export async function findPermissionsByRoleName(pool: DbPool, roleName: string): Promise<string[]> {
+/** Returns the permission keys granted to the role with the given key, sorted by permission key. */
+export async function findPermissionsByRoleKey(pool: DbPool, roleKey: string): Promise<string[]> {
   const [rows] = await pool.query<PermissionRow[]>(
     `SELECT rp.permission
        FROM identity_role_permissions rp
        JOIN identity_roles r ON r.id = rp.role_id
-      WHERE r.name = ?
+      WHERE r.\`key\` = ?
       ORDER BY rp.permission`,
-    [roleName],
+    [roleKey],
   );
 
   return rows.map((row) => row.permission);

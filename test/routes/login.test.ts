@@ -276,7 +276,7 @@ describe('POST /api/v1/staff/auth/login — access token [SEC]', () => {
     expect(token?.split('.')).toHaveLength(3);
     const claims = await verifyStaffAccessToken(token ?? '', staffTokenConfig());
     expect(claims).not.toBeNull();
-    expect(claims).toMatchObject({ rol: 'encargado' });
+    expect(claims).toMatchObject({ rol: 'owner' });
   });
 
   it('access claims match the persisted session row and the authenticated user', async () => {

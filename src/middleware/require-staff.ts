@@ -29,7 +29,7 @@ export interface StaffAuthDeps {
   /** Should be cached by the caller for 60 s. */
   isSessionAndStaffActive(sessionId: string, staffId: string): Promise<boolean>;
   /** Cached by the caller. */
-  permissionsForRole(roleName: string): Promise<ReadonlyArray<string>>;
+  permissionsForRole(roleKey: string): Promise<ReadonlyArray<string>>;
   now?: () => number;
 }
 

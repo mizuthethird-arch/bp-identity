@@ -162,7 +162,8 @@ describe('session.service', () => {
         id: STAFF_ID,
         userId: USER_ID,
         venueId: 'venue-1',
-        roleName: 'owner',
+        roleKey: 'owner',
+        roleLabel: 'Encargado',
       });
       await expect(makeService().isActive(SESSION_ID, STAFF_ID)).resolves.toBe(true);
     });
