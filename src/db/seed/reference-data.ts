@@ -280,6 +280,7 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
  * grants. Rows that already exist are left alone, so this can run again safely.
  */
 export async function seedReferenceData(pool: DbPool, venueId: string): Promise<void> {
+  await seedVenueDefaults(pool, venueId);
   for (const permission of PERMISSION_CATALOG) {
     await pool.execute(
       `INSERT IGNORE INTO identity_permissions (\`key\`, label, grp, owner_locked, from_design)
@@ -325,4 +326,28 @@ export async function seedFirstVenue(pool: DbPool): Promise<string> {
   }
   await seedReferenceData(pool, venueId);
   return venueId;
+}
+
+/** Demo venue settings and weekly hours. Friday to Sunday hours are an assumption until confirmed. */
+export async function seedVenueDefaults(pool: DbPool, venueId: string): Promise<void> {
+  await pool.execute(
+    'INSERT IGNORE INTO venue_settings (venue_id, demo_mode, accepting_orders, min_prep_minutes) VALUES (?, 1, 1, 20)',
+    [venueId],
+  );
+  const weekly: Array<{ weekday: number; opens: string; closes: string }> = [
+    { weekday: 1, opens: '12:00:00', closes: '00:00:00' },
+    { weekday: 2, opens: '12:00:00', closes: '00:00:00' },
+    { weekday: 3, opens: '12:00:00', closes: '00:00:00' },
+    { weekday: 4, opens: '12:00:00', closes: '00:00:00' },
+    { weekday: 5, opens: '12:00:00', closes: '02:00:00' },
+    { weekday: 6, opens: '12:00:00', closes: '02:00:00' },
+    { weekday: 7, opens: '12:00:00', closes: '02:00:00' },
+  ];
+  for (const day of weekly) {
+    await pool.execute(
+      `INSERT IGNORE INTO venue_opening_hours (id, venue_id, weekday, opens_at, closes_at, is_open, applies_to)
+       VALUES (UUID(), ?, ?, ?, ?, 1, 'venue')`,
+      [venueId, day.weekday, day.opens, day.closes],
+    );
+  }
 }
