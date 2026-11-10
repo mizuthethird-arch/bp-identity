@@ -48,8 +48,6 @@ const CODE_IP_ATTEMPTS = 20;
 export interface MagicLinkServiceDeps {
   pool: DbPool;
   mailer: Mailer;
-  /** Base URL of the staff panel, without a trailing slash. */
-  panelUrl: string;
   /** Secret that keys the code hash. Never logged or returned. */
   codePepper: string;
   sessions: SessionService;
@@ -122,13 +120,13 @@ function normaliseEmail(email: string): string {
 }
 
 /**
- * Staff sign-in by one-time email link or six-digit code. Tokens and codes exist in
- * the email only. The database keeps SHA-256 of the token and a keyed HMAC of the
- * code. Attempts are counted in identity_auth_attempts with kind 'magic_link'.
+ * Staff sign-in by one-time six-digit code sent by email. The database keeps a keyed
+ * HMAC of the code and a SHA-256 of the link token. No email carries the link token
+ * any more, so only the code signs people in. Attempts are counted in
+ * identity_auth_attempts with kind 'magic_link'.
  */
 export function createMagicLinkService(deps: MagicLinkServiceDeps): MagicLinkService {
   const { pool, mailer, sessions, devices } = deps;
-  const panelUrl = deps.panelUrl.replace(/\/$/, '');
   const now = deps.now ?? ((): Date => new Date());
   const newId = deps.newId ?? randomUUID;
   const randomToken = deps.randomToken ?? ((): string => randomBytes(32).toString('base64url'));
@@ -256,8 +254,14 @@ export function createMagicLinkService(deps: MagicLinkServiceDeps): MagicLinkSer
     const code = randomCode();
     await insertMagicLinkCode(pool, { magicLinkId: linkId, codeHash: codeHash(code), at });
 
-    const mail = renderStaffMagicLink(input.locale, `${panelUrl}/auth/magic#token=${token}`, code);
-    await mailer.send({ to: user.email, subject: mail.subject, text: mail.text, html: mail.html });
+    const mail = renderStaffMagicLink(input.locale, code);
+    await mailer.send({
+      to: user.email,
+      subject: mail.subject,
+      text: mail.text,
+      html: mail.html,
+      attachments: mail.attachments,
+    });
     return 'sent';
   }
 

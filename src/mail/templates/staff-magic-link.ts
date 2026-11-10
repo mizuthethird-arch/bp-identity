@@ -1,73 +1,75 @@
-export type MailLocale = 'es' | 'gl';
+import {
+  FONT,
+  INK,
+  MUTED,
+  PAPER,
+  logoAttachment,
+  paragraph,
+  renderFrame,
+  type MailLocale,
+  type RenderedMail,
+} from './layout.js';
 
-export interface RenderedMail {
-  subject: string;
-  text: string;
-  html: string;
-}
+export { pickLocale, type MailLocale } from './layout.js';
 
 interface Copy {
   subject: string;
   codeLabel: string;
+  heading: string;
   intro: string;
-  expiry: string;
   ignore: string;
-  button: string;
+  footer: string;
 }
 
 const COPY: Record<MailLocale, Copy> = {
   es: {
-    subject: 'Tu enlace para entrar en Bar Praza',
+    subject: 'Tu código para entrar a Bar Praza',
     codeLabel: 'Tu código:',
-    intro: 'O entra con este enlace:',
-    expiry: 'Caduca en 15 minutos y solo funciona una vez.',
-    ignore: 'Si no lo pediste, puedes ignorar este correo.',
-    button: 'Entrar en Bar Praza',
+    heading: 'Tu código de acceso',
+    intro: 'Introduce este código en la pantalla de acceso. Caduca en 15 minutos.',
+    ignore: 'Si no has pedido este código, ignora este correo.',
+    footer: 'Uso interno. Si no tienes acceso, pide ayuda a tu responsable.',
   },
   gl: {
-    subject: 'A túa ligazón para entrar en Bar Praza',
+    subject: 'O teu código para entrar en Bar Praza',
     codeLabel: 'O teu código:',
-    intro: 'Ou entra coa seguinte ligazón:',
-    expiry: 'Caduca en 15 minutos e só funciona unha vez.',
-    ignore: 'Se non o pediches, podes ignorar este correo.',
-    button: 'Entrar en Bar Praza',
+    heading: 'O teu código de acceso',
+    intro: 'Introduce este código na pantalla de acceso. Caduca en 15 minutos.',
+    ignore: 'Se non pediches este código, ignora este correo.',
+    footer: 'Uso interno. Se non tes acceso, pide axuda ao teu responsable.',
   },
 };
 
-/** Galician only when the first Accept-Language entry is Galician. Spanish otherwise. */
-export function pickLocale(acceptLanguage: string | undefined): MailLocale {
-  const first = acceptLanguage?.split(',')[0]?.trim().toLowerCase() ?? '';
-  return first === 'gl' || first.startsWith('gl-') ? 'gl' : 'es';
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+function codeCells(code: string): string {
+  return code
+    .split('')
+    .map(
+      (digit) =>
+        `<td class="code-digit" style="width:52px;height:64px;border:2px solid ${INK};` +
+        `background:${PAPER};font-family:'Courier New',Courier,monospace;font-size:32px;` +
+        `font-weight:700;color:${INK};text-align:center">${digit}</td>`,
+    )
+    .join('<td style="width:8px"></td>');
 }
 
 /**
- * The six-digit code is shown in large type with the link as a fallback. The link
- * sits in the URL fragment, so it never reaches a server log.
+ * The mail carries the six-digit code and nothing else. There is no link, so the
+ * sign-in secret exists only in the email as the code.
  */
-export function renderStaffMagicLink(locale: MailLocale, link: string, code: string): RenderedMail {
+export function renderStaffMagicLink(locale: MailLocale, code: string): RenderedMail {
   const copy = COPY[locale];
   const shown = `${code.slice(0, 3)} ${code.slice(3)}`;
-  const safeLink = escapeHtml(link);
+  const bodyHtml = [
+    paragraph(copy.intro, '0 0 28px'),
+    `<table role="presentation" align="center" cellpadding="0" cellspacing="0"><tr>${codeCells(code)}</tr></table>`,
+    `<p style="margin:28px 0 0;font-family:${FONT};font-size:15px;color:${MUTED}">${copy.ignore}</p>`,
+  ].join('\n');
   return {
     subject: copy.subject,
-    text: [`${copy.codeLabel} ${shown}`, '', copy.intro, link, '', copy.expiry, copy.ignore].join(
+    text: [`${copy.codeLabel} ${shown}`, '', copy.intro, '', copy.ignore, '', copy.footer].join(
       '\n',
     ),
-    html: [
-      `<p>${copy.codeLabel}</p>`,
-      `<p style="font-size:32px;font-weight:700;letter-spacing:6px">${shown}</p>`,
-      `<p>${copy.intro}</p>`,
-      `<p><a href="${safeLink}">${copy.button}</a></p>`,
-      `<p>${copy.expiry}</p>`,
-      `<p>${copy.ignore}</p>`,
-    ].join('\n'),
+    html: renderFrame({ heading: copy.heading, bodyHtml, footer: copy.footer }),
+    attachments: [logoAttachment()],
   };
 }
