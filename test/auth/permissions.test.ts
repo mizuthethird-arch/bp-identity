@@ -9,16 +9,16 @@ import {
   ROLE_KITCHEN,
   ROLE_OWNER,
 } from '../../src/auth/permissions.js';
-import { findPermissionsByRoleName } from '../../src/auth/repositories/role-permission.repository.js';
+import { findPermissionsByRoleKey } from '../../src/auth/repositories/role-permission.repository.js';
 
 vi.mock('../../src/auth/repositories/role-permission.repository.js', () => ({
-  findPermissionsByRoleName: vi.fn(),
+  findPermissionsByRoleKey: vi.fn(),
   findPermissionsByRoleId: vi.fn(),
   removePermissionFromRole: vi.fn(),
 }));
 
 const fakePool = {} as unknown as DbPool;
-const findMock = vi.mocked(findPermissionsByRoleName);
+const findMock = vi.mocked(findPermissionsByRoleKey);
 
 describe('constants', () => {
   it('exposes the role names and the owner-locked list', () => {

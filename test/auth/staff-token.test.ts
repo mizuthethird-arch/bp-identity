@@ -56,7 +56,7 @@ const claims: StaffAccessClaims = {
   sid: '5c1f0a7e-1b2c-4d3e-8f90-123456789abc',
   stf: '295b8be9-daaf-11f1-a915-f2a356fa560e',
   vid: '11111111-1111-1111-1111-111111111111',
-  rol: 'encargado',
+  rol: 'owner',
   amr: 'password',
 };
 

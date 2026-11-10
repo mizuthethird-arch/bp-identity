@@ -160,7 +160,7 @@ describe('me / refresh / logout (integration)', () => {
     expect(ok.status).toBe(200);
     expect(ok.headers['cache-control']).toBe('no-store');
     const okBody = ok.body as { role: string };
-    expect(okBody.role).toBe('encargado');
+    expect(okBody.role).toBe('owner');
 
     const none = await request(makeApp()).get(ME);
     expect(none.status).toBe(401);

@@ -130,5 +130,5 @@ function toLoginUser(user: UserRecord): LoginUser {
 }
 
 function toLoginStaff(staff: StaffRecord): LoginStaff {
-  return { id: staff.id, venueId: staff.venueId, role: staff.roleName };
+  return { id: staff.id, venueId: staff.venueId, role: staff.roleKey };
 }

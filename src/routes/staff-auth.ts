@@ -275,7 +275,8 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           toMeViewDto({
             user,
             staff: { id: staff.id, venueId: staff.venueId },
-            roleName: staff.roleName,
+            roleKey: staff.roleKey,
+            roleLabel: staff.roleLabel,
             permissions: principal.permissions,
             venue,
             deviceId: principal.deviceId,
@@ -456,7 +457,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           sid: signIn.sessionId,
           stf: signIn.staff.id,
           vid: signIn.staff.venueId,
-          rol: signIn.staff.roleName,
+          rol: signIn.staff.roleKey,
           amr: 'magic_link',
         });
         const refresh = await deps.refreshTokens.issue({
@@ -474,7 +475,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           toLoginResponseDto(signIn.user, {
             id: signIn.staff.id,
             venueId: signIn.staff.venueId,
-            role: signIn.staff.roleName,
+            role: signIn.staff.roleKey,
           }),
         );
       } catch (error) {
@@ -538,7 +539,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           sid: created.sessionId,
           stf: staff.id,
           vid: staff.venueId,
-          rol: staff.roleName,
+          rol: staff.roleKey,
           dev: device.deviceId,
           amr: 'pin',
         });
@@ -558,7 +559,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           .json(
             toLoginResponseDto(
               { id: user.id, email: user.email, displayName: user.displayName },
-              { id: staff.id, venueId: staff.venueId, role: staff.roleName },
+              { id: staff.id, venueId: staff.venueId, role: staff.roleKey },
             ),
           );
       } catch (error) {

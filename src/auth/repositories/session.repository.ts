@@ -159,7 +159,7 @@ interface SessionStaffRow extends RowDataPacket {
   user_id: string;
   staff_id: string;
   venue_id: string;
-  role_name: string;
+  role_key: string;
   auth_method: SessionAuthMethod;
 }
 
@@ -172,7 +172,7 @@ export async function findSessionStaffById(
   sessionId: string,
 ): Promise<SessionStaffRecord | null> {
   const [rows] = await pool.execute<SessionStaffRow[]>(
-    `SELECT s.user_id, s.staff_id, sm.venue_id, r.name AS role_name, s.auth_method
+    `SELECT s.user_id, s.staff_id, sm.venue_id, r.name AS role_key, s.auth_method
        FROM identity_sessions s
        JOIN identity_staff_members sm ON sm.id = s.staff_id
        JOIN identity_roles r ON r.id = sm.role_id
@@ -190,7 +190,7 @@ export async function findSessionStaffById(
     userId: row.user_id,
     staffId: row.staff_id,
     venueId: row.venue_id,
-    role: row.role_name,
+    role: row.role_key,
     amr: row.auth_method,
   };
 }

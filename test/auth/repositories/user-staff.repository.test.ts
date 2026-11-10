@@ -56,7 +56,7 @@ const staffRow = {
   id: STAFF_ID,
   user_id: USER_ID,
   venue_id: VENUE_ID,
-  role_name: 'encargado',
+  role_key: 'owner',
 };
 
 describe('findActiveUserByEmail', () => {
@@ -125,7 +125,7 @@ describe('findActiveStaffByUserId', () => {
       id: STAFF_ID,
       userId: USER_ID,
       venueId: VENUE_ID,
-      roleName: 'encargado',
+      roleKey: 'owner',
     });
   });
 

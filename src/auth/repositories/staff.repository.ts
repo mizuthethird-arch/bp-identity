@@ -5,14 +5,16 @@ export interface StaffRecord {
   id: string;
   userId: string;
   venueId: string;
-  roleName: string;
+  roleKey: string;
+  roleLabel: string;
 }
 
 interface StaffRow extends RowDataPacket {
   id: string;
   user_id: string;
   venue_id: string;
-  role_name: string;
+  role_key: string;
+  role_label: string;
 }
 
 function toStaffRecord(row: StaffRow): StaffRecord {
@@ -20,7 +22,8 @@ function toStaffRecord(row: StaffRow): StaffRecord {
     id: row.id,
     userId: row.user_id,
     venueId: row.venue_id,
-    roleName: row.role_name,
+    roleKey: row.role_key,
+    roleLabel: row.role_label,
   };
 }
 
@@ -33,7 +36,7 @@ export async function findActiveStaffByUserId(
   userId: string,
 ): Promise<StaffRecord | null> {
   const [rows] = await pool.query<StaffRow[]>(
-    `SELECT sm.id, sm.user_id, sm.venue_id, r.name AS role_name
+    `SELECT sm.id, sm.user_id, sm.venue_id, r.key AS role_key, r.name AS role_label
        FROM identity_staff_members sm
        JOIN identity_roles r ON r.id = sm.role_id
       WHERE sm.user_id = ? AND sm.is_active = 1
@@ -48,7 +51,7 @@ export async function findActiveStaffByUserId(
 
 export async function findStaffById(pool: DbPool, staffId: string): Promise<StaffRecord | null> {
   const [rows] = await pool.query<StaffRow[]>(
-    `SELECT sm.id, sm.user_id, sm.venue_id, r.name AS role_name
+    `SELECT sm.id, sm.user_id, sm.venue_id, r.key AS role_key, r.name AS role_label
        FROM identity_staff_members sm
        JOIN identity_roles r ON r.id = sm.role_id
       WHERE sm.id = ? AND sm.is_active = 1

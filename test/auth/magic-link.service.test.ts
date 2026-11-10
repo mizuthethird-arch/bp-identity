@@ -60,7 +60,7 @@ const user = {
   displayName: 'Encargado Test',
   isLocked: false,
 };
-const staff = { id: STAFF_ID, venueId: 'venue-1', roleName: 'encargado' };
+const staff = { id: STAFF_ID, venueId: 'venue-1', roleKey: 'owner' };
 
 function link(overrides: Partial<LatestLinkRecord> = {}): LatestLinkRecord {
   return {
