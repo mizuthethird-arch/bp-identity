@@ -8,7 +8,9 @@ export type AuditEvent =
   | { type: 'session.revoked'; sessionId: string; userId: string }
   | { type: 'session.rejected'; reason: 'invalid_token' | 'revoked' | 'expired' }
   | { type: 'password.reset'; userId: string }
-  | { type: 'pin.self_reset'; staffId: string; userId: string };
+  | { type: 'pin.self_reset'; staffId: string; userId: string }
+  | { type: 'venue.pause'; staffId: string; duration: string }
+  | { type: 'venue.resume'; staffId: string };
 
 export interface AuditLogger {
   record(event: AuditEvent): void;
@@ -60,6 +62,10 @@ function toEntry(event: AuditEvent): AuditEntry {
       return { level: 'warn', details: { reason: event.reason } };
     case 'password.reset':
       return { level: 'info', details: { userId: event.userId } };
+    case 'venue.pause':
+      return { level: 'info', details: { staffId: event.staffId, duration: event.duration } };
+    case 'venue.resume':
+      return { level: 'info', details: { staffId: event.staffId } };
     case 'pin.self_reset':
       return {
         level: 'info',

@@ -22,6 +22,13 @@ import { createMailerFromEnv, type Mailer } from './mail/mailer.js';
 import { createPermissionCache } from './auth/permissions.js';
 import { createAuditLogger } from './audit/audit-logger.js';
 import { importSigningKey } from './auth/signing-keys.js';
+import { verifyStaffAccessToken } from './auth/staff-token.js';
+import { cookieSpec } from './auth/cookies.js';
+import { requireStaff, type StaffAuthDeps } from './middleware/require-staff.js';
+import { createEventHub } from './realtime/event-hub.js';
+import { createConsoleStream } from './realtime/console-stream.js';
+import { createVenueStatusService } from './venue/venue-status.service.js';
+import { createVenueRouter } from './routes/venue.js';
 
 export interface AppDeps {
   env: Env;
@@ -29,6 +36,8 @@ export interface AppDeps {
   pool: DbPool;
   /** Defaults to the SMTP mailer built from env. Tests inject a capture. */
   mailer?: Mailer;
+  /** Heartbeat interval of the console stream. Defaults to 25 seconds. */
+  consoleHeartbeatMs?: number;
 }
 
 interface SerializedRequestInput {
@@ -47,7 +56,7 @@ function isSafeRequestId(value: unknown): value is string {
   return typeof value === 'string' && HEX_UUID.test(value);
 }
 
-export function createApp({ env, logger, pool, mailer }: AppDeps): Express {
+export function createApp({ env, logger, pool, mailer, consoleHeartbeatMs }: AppDeps): Express {
   const app = express();
 
   app.disable('x-powered-by');
@@ -117,6 +126,37 @@ export function createApp({ env, logger, pool, mailer }: AppDeps): Express {
   });
 
   const staffMailer = mailer ?? createMailerFromEnv(env);
+  const eventHub = createEventHub({
+    onError: (error) => {
+      logger.warn({ err: error }, 'console listener failed');
+    },
+  });
+  const signingKeys = env.signingKeys.map(importSigningKey);
+  const staffAuth: StaffAuthDeps = {
+    accessCookieName: cookieSpec('staff_access', {
+      prefix: env.COOKIE_NAME_PREFIX,
+      secure: env.COOKIE_SECURE,
+    }).name,
+    verifyAccess: (token) =>
+      verifyStaffAccessToken(token, {
+        keys: signingKeys,
+        activeKid: env.JWT_ACTIVE_KID,
+        issuer: env.JWT_ISSUER,
+        audience: env.JWT_AUDIENCE_STAFF,
+        clockSkewSeconds: env.JWT_CLOCK_SKEW_SECONDS,
+      }),
+    isSessionAndStaffActive: (sid, stf) => sessions.isActive(sid, stf),
+    permissionsForRole: (roleKey) => permissionCache.get(roleKey),
+  };
+  app.set(
+    'consoleStream',
+    createConsoleStream({
+      ...staffAuth,
+      allowedOrigins,
+      hub: eventHub,
+      heartbeatMs: consoleHeartbeatMs ?? 25_000,
+    }),
+  );
   const staffAudit = createAuditLogger(logger);
 
   const selfPins = createSelfPinService({ pool, audit: staffAudit });
@@ -159,6 +199,15 @@ export function createApp({ env, logger, pool, mailer }: AppDeps): Express {
         panelUrl: env.PANEL_URL,
         audit: staffAudit,
       }),
+      csrfAllowedOrigins: allowedOrigins,
+      cookiePrefix: env.COOKIE_NAME_PREFIX,
+    }),
+  );
+
+  app.use(
+    createVenueRouter({
+      service: createVenueStatusService({ pool, hub: eventHub, audit: staffAudit }),
+      guard: (permission) => requireStaff(staffAuth, permission),
       csrfAllowedOrigins: allowedOrigins,
       cookiePrefix: env.COOKIE_NAME_PREFIX,
     }),
