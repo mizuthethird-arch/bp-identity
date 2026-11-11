@@ -1,4 +1,4 @@
-import express, { type Express } from 'express';
+import express, { type Express, type RequestHandler } from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
 import { randomUUID } from 'node:crypto';
@@ -29,6 +29,10 @@ import { createEventHub } from './realtime/event-hub.js';
 import { createConsoleStream } from './realtime/console-stream.js';
 import { createVenueStatusService } from './venue/venue-status.service.js';
 import { createVenueRouter } from './routes/venue.js';
+import { createOrdersService } from './orders/orders.service.js';
+import { createOrdersRouter } from './routes/orders.js';
+import { createTodayReport } from './reports/today-report.service.js';
+import { createReportsRouter } from './routes/reports.js';
 
 export interface AppDeps {
   env: Env;
@@ -210,6 +214,19 @@ export function createApp({ env, logger, pool, mailer, consoleHeartbeatMs }: App
       guard: (permission) => requireStaff(staffAuth, permission),
       csrfAllowedOrigins: allowedOrigins,
       cookiePrefix: env.COOKIE_NAME_PREFIX,
+    }),
+  );
+
+  const staffGuard = (permission?: string): RequestHandler => requireStaff(staffAuth, permission);
+
+  app.use(
+    createOrdersRouter({
+      service: createOrdersService({ pool }),
+      guard: staffGuard,
+    }),
+    createReportsRouter({
+      report: createTodayReport({ pool }),
+      guard: staffGuard,
     }),
   );
 
