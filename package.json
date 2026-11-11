@@ -17,6 +17,8 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "test:ci": "vitest run --coverage --reporter=default --reporter=json --outputFile.json=coverage/test-report.json && tsx scripts/check-suites.ts",
+    "test:db": "docker compose --profile test run --rm --build test pnpm test:ci",
     "test:e2e": "vitest run test/integration",
     "audit": "pnpm audit --audit-level high"
   },
