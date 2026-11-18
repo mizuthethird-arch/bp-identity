@@ -85,6 +85,9 @@ export function createApp({ env, logger, pool, mailer, consoleHeartbeatMs }: App
   app.use(helmet());
 
   const allowedOrigins = env.CORS_ORIGINS;
+  // CSRF checks Origin against CSRF_ALLOWED_ORIGINS, or the CORS list when that is empty.
+  const csrfOrigins =
+    env.CSRF_ALLOWED_ORIGINS.length > 0 ? env.CSRF_ALLOWED_ORIGINS : allowedOrigins;
   app.use(
     cors({
       origin: (origin, callback) => {
@@ -190,7 +193,7 @@ export function createApp({ env, logger, pool, mailer, consoleHeartbeatMs }: App
       },
       accessTtlSeconds: env.STAFF_ACCESS_TTL_SECONDS,
       refreshTtlSeconds: env.STAFF_REFRESH_TTL_SECONDS,
-      csrfAllowedOrigins: allowedOrigins,
+      csrfAllowedOrigins: csrfOrigins,
       permissionsForRole: (roleKey: string) => permissionCache.get(roleKey),
     }),
   );
@@ -203,7 +206,7 @@ export function createApp({ env, logger, pool, mailer, consoleHeartbeatMs }: App
         panelUrl: env.PANEL_URL,
         audit: staffAudit,
       }),
-      csrfAllowedOrigins: allowedOrigins,
+      csrfAllowedOrigins: csrfOrigins,
       cookiePrefix: env.COOKIE_NAME_PREFIX,
     }),
   );
@@ -212,7 +215,7 @@ export function createApp({ env, logger, pool, mailer, consoleHeartbeatMs }: App
     createVenueRouter({
       service: createVenueStatusService({ pool, hub: eventHub, audit: staffAudit }),
       guard: (permission) => requireStaff(staffAuth, permission),
-      csrfAllowedOrigins: allowedOrigins,
+      csrfAllowedOrigins: csrfOrigins,
       cookiePrefix: env.COOKIE_NAME_PREFIX,
     }),
   );

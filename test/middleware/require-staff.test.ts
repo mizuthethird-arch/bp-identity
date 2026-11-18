@@ -165,7 +165,7 @@ describe('requireStaff', () => {
         res: express.Response,
         _next: express.NextFunction,
       ) => {
-        res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal server error' } });
+        res.status(500).json({ error: { code: 'internal', message: 'Internal server error' } });
       },
     );
     const res = await request(app).get('/protected').set('Cookie', `${COOKIE}=${TOKEN}`);

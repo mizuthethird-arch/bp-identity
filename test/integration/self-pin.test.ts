@@ -266,7 +266,7 @@ describe('PUT /api/v1/staff/me/pin', () => {
     const session = await passwordSession();
     const res = await selfPin(undefined, { access: session.access, device: session.device });
     expect(res.status).toBe(400);
-    expect(res.body).toHaveProperty('error.code', 'VALIDATION_ERROR');
+    expect(res.body).toHaveProperty('error.code', 'validation_error');
   });
 
   it('answers 403 csrf when the CSRF header is missing or the Origin is wrong', async () => {
@@ -297,7 +297,7 @@ describe('PUT /api/v1/staff/me/pin', () => {
     }
     const limited = await selfPin(NEW_PIN, { access: session.access, device: session.device });
     expect(limited.status).toBe(429);
-    expect(limited.body).toHaveProperty('error.code', 'RATE_LIMITED');
+    expect(limited.body).toHaveProperty('error.code', 'rate_limited');
     expect(limited.headers['retry-after']).toBe('3600');
   });
 

@@ -1,12 +1,34 @@
-export type ErrorCode =
-  | 'BAD_REQUEST'
-  | 'NOT_FOUND'
-  | 'PAYLOAD_TOO_LARGE'
-  | 'INTERNAL'
-  | 'VALIDATION_ERROR'
-  | 'INVALID_CREDENTIALS'
-  | 'FORBIDDEN'
-  | 'RATE_LIMITED';
+/**
+ * Every error code the API sends: lowercase snake_case, one list. A route that needs a new
+ * code adds it here first. test/contract/error-codes.test.ts fails on any other literal.
+ */
+export const ERROR_CODES = [
+  'bad_request',
+  'csrf',
+  'device_not_remembered',
+  'device_revoked',
+  'forbidden',
+  'internal',
+  'invalid_code',
+  'invalid_credentials',
+  'invalid_link',
+  'link_expired',
+  'locked',
+  'no_panel_access',
+  'not_found',
+  'payload_too_large',
+  'pin_not_set',
+  'pin_session_not_allowed',
+  'rate_limited',
+  'refresh_reuse',
+  'session_expired',
+  'validation_error',
+  'weak_password',
+  'weak_pin',
+  'wrong_pin',
+] as const;
+
+export type ErrorCode = (typeof ERROR_CODES)[number];
 
 export interface ErrorBody {
   error: { code: ErrorCode; message: string };
@@ -36,17 +58,17 @@ export function toErrorResponse(error: unknown): ErrorResponse {
     case 413:
       return {
         status: 413,
-        body: { error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body too large' } },
+        body: { error: { code: 'payload_too_large', message: 'Request body too large' } },
       };
     case 400:
       return {
         status: 400,
-        body: { error: { code: 'BAD_REQUEST', message: 'Malformed request' } },
+        body: { error: { code: 'bad_request', message: 'Malformed request' } },
       };
     default:
       return {
         status: 500,
-        body: { error: { code: 'INTERNAL', message: 'Internal server error' } },
+        body: { error: { code: 'internal', message: 'Internal server error' } },
       };
   }
 }

@@ -42,7 +42,7 @@ export function createStaffPasswordRouter(deps: StaffPasswordRouterDeps): Router
         const parsed = passwordForgotSchema.safeParse(req.body);
         if (!parsed.success) {
           res.status(400).json({
-            error: { code: 'VALIDATION_ERROR', message: PASSWORD_FORGOT_VALIDATION_MESSAGE },
+            error: { code: 'validation_error', message: PASSWORD_FORGOT_VALIDATION_MESSAGE },
           });
           return;
         }
@@ -56,7 +56,7 @@ export function createStaffPasswordRouter(deps: StaffPasswordRouterDeps): Router
         if (typeof outcome !== 'string') {
           res.setHeader('Retry-After', String(outcome.retryAfterSeconds));
           res.status(429).json({
-            error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again later.' },
+            error: { code: 'rate_limited', message: 'Too many requests. Try again later.' },
           });
           return;
         }
@@ -78,7 +78,7 @@ export function createStaffPasswordRouter(deps: StaffPasswordRouterDeps): Router
         const parsed = passwordResetSchema.safeParse(req.body);
         if (!parsed.success) {
           res.status(400).json({
-            error: { code: 'VALIDATION_ERROR', message: PASSWORD_RESET_VALIDATION_MESSAGE },
+            error: { code: 'validation_error', message: PASSWORD_RESET_VALIDATION_MESSAGE },
           });
           return;
         }
@@ -112,7 +112,7 @@ export function createStaffPasswordRouter(deps: StaffPasswordRouterDeps): Router
           case 'rate_limited':
             res.setHeader('Retry-After', String(result.retryAfterSeconds));
             res.status(429).json({
-              error: { code: 'RATE_LIMITED', message: 'Too many attempts. Try again later.' },
+              error: { code: 'rate_limited', message: 'Too many attempts. Try again later.' },
             });
             return;
           case 'weak_password':

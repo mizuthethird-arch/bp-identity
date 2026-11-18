@@ -138,7 +138,7 @@ describe('POST /v1/staff/auth/login — validation', () => {
       .post('/api/v1/staff/auth/login')
       .send({ password: 'Str0ng!Pass#1' });
     expect(res.status).toBe(400);
-    expect(errCode(res.body)).toBe('VALIDATION_ERROR');
+    expect(errCode(res.body)).toBe('validation_error');
   });
 
   it('rejects invalid email format with 400', async () => {
@@ -146,7 +146,7 @@ describe('POST /v1/staff/auth/login — validation', () => {
       .post('/api/v1/staff/auth/login')
       .send({ email: 'not-an-email', password: 'Str0ng!Pass#1' });
     expect(res.status).toBe(400);
-    expect(errCode(res.body)).toBe('VALIDATION_ERROR');
+    expect(errCode(res.body)).toBe('validation_error');
   });
 
   it('rejects missing password with 400', async () => {
@@ -154,7 +154,7 @@ describe('POST /v1/staff/auth/login — validation', () => {
       .post('/api/v1/staff/auth/login')
       .send({ email: 'encargado@example.com' });
     expect(res.status).toBe(400);
-    expect(errCode(res.body)).toBe('VALIDATION_ERROR');
+    expect(errCode(res.body)).toBe('validation_error');
   });
 
   it('rejects empty password with 400', async () => {
@@ -162,7 +162,7 @@ describe('POST /v1/staff/auth/login — validation', () => {
       .post('/api/v1/staff/auth/login')
       .send({ email: 'encargado@example.com', password: '' });
     expect(res.status).toBe(400);
-    expect(errCode(res.body)).toBe('VALIDATION_ERROR');
+    expect(errCode(res.body)).toBe('validation_error');
   });
 
   it('rejects an oversized payload with 413', async () => {
@@ -182,7 +182,7 @@ describe('POST /v1/staff/auth/login — wrong credentials [SEC]', () => {
       .post('/api/v1/staff/auth/login')
       .send({ email: 'encargado@example.com', password: 'WrongPass!99' });
     expect(res.status).toBe(401);
-    expect(errCode(res.body)).toBe('INVALID_CREDENTIALS');
+    expect(errCode(res.body)).toBe('invalid_credentials');
   });
 
   it('returns 401 for an unknown email — same body as wrong password (no user enumeration)', async () => {
@@ -190,7 +190,7 @@ describe('POST /v1/staff/auth/login — wrong credentials [SEC]', () => {
       .post('/api/v1/staff/auth/login')
       .send({ email: 'nobody@example.com', password: 'Str0ng!Pass#1' });
     expect(res.status).toBe(401);
-    expect(errCode(res.body)).toBe('INVALID_CREDENTIALS');
+    expect(errCode(res.body)).toBe('invalid_credentials');
   });
 
   it('returns 401 for a locked account before checking staff membership', async () => {
@@ -198,7 +198,7 @@ describe('POST /v1/staff/auth/login — wrong credentials [SEC]', () => {
       .post('/api/v1/staff/auth/login')
       .send({ email: 'locked@example.com', password: 'Str0ng!Pass#1' });
     expect(res.status).toBe(401);
-    expect(errCode(res.body)).toBe('INVALID_CREDENTIALS');
+    expect(errCode(res.body)).toBe('invalid_credentials');
   });
 
   it('treats a corrupt stored hash as invalid credentials rather than crashing', async () => {
@@ -206,7 +206,7 @@ describe('POST /v1/staff/auth/login — wrong credentials [SEC]', () => {
       .post('/api/v1/staff/auth/login')
       .send({ email: 'badhash@example.com', password: 'Str0ng!Pass#1' });
     expect(res.status).toBe(401);
-    expect(errCode(res.body)).toBe('INVALID_CREDENTIALS');
+    expect(errCode(res.body)).toBe('invalid_credentials');
   });
 
   it('response body never leaks email, hash, or SQL internals [SEC]', async () => {
@@ -227,7 +227,7 @@ describe('POST /v1/staff/auth/login — no panel access [403]', () => {
       .post('/api/v1/staff/auth/login')
       .send({ email: 'customer@example.com', password: 'Str0ng!Pass#1' });
     expect(res.status).toBe(403);
-    expect(errCode(res.body)).toBe('FORBIDDEN');
+    expect(errCode(res.body)).toBe('no_panel_access');
   });
 
   it('returns 403 when the staff membership exists but is_active=false', async () => {
@@ -235,7 +235,7 @@ describe('POST /v1/staff/auth/login — no panel access [403]', () => {
       .post('/api/v1/staff/auth/login')
       .send({ email: 'inactive_staff@example.com', password: 'Str0ng!Pass#1' });
     expect(res.status).toBe(403);
-    expect(errCode(res.body)).toBe('FORBIDDEN');
+    expect(errCode(res.body)).toBe('no_panel_access');
   });
 });
 
@@ -326,7 +326,7 @@ describe('POST /v1/staff/auth/login — database failure [SEC]', () => {
         .send({ email: 'encargado@example.com', password: 'Str0ng!Pass#1' });
 
       expect(res.status).toBe(500);
-      expect(errCode(res.body)).toBe('INTERNAL');
+      expect(errCode(res.body)).toBe('internal');
       expect(JSON.stringify(res.body)).not.toMatch(/ECONNREFUSED|connect|127\.0\.0\.1|select/i);
       expect(res.text).not.toMatch(/\.ts:|at /);
     } finally {

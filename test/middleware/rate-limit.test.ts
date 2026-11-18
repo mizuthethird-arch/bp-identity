@@ -31,7 +31,7 @@ describe('createIpLimiter', () => {
 
     const limited = await request(app).get('/ping');
     expect(limited.status).toBe(429);
-    expect(limited.body).toEqual({ error: { code: 'RATE_LIMITED', message: 'Slow down.' } });
+    expect(limited.body).toEqual({ error: { code: 'rate_limited', message: 'Slow down.' } });
     const retryAfter = Number(limited.headers['retry-after']);
     expect(Number.isInteger(retryAfter)).toBe(true);
     expect(retryAfter).toBeGreaterThan(0);

@@ -6,14 +6,14 @@ describe('toErrorResponse', () => {
     const result = toErrorResponse({ status: 413, type: 'entity.too.large', expose: true });
     expect(result).toEqual({
       status: 413,
-      body: { error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body too large' } },
+      body: { error: { code: 'payload_too_large', message: 'Request body too large' } },
     });
   });
 
   it('maps malformed JSON to 400 with a generic message', () => {
     const result = toErrorResponse({ status: 400, type: 'entity.parse.failed', expose: true });
     expect(result.status).toBe(400);
-    expect(result.body.error.code).toBe('BAD_REQUEST');
+    expect(result.body.error.code).toBe('bad_request');
   });
 
   it('maps any unknown error to a safe 500 that leaks nothing', () => {
@@ -22,7 +22,7 @@ describe('toErrorResponse', () => {
     );
     expect(result.status).toBe(500);
     expect(result.body).toEqual({
-      error: { code: 'INTERNAL', message: 'Internal server error' },
+      error: { code: 'internal', message: 'Internal server error' },
     });
     expect(JSON.stringify(result.body)).not.toMatch(/SELECT|ER_NO_SUCH_TABLE|\.ts:|at /);
   });

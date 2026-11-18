@@ -190,7 +190,7 @@ describe('the 6-digit code in the magic-link email', () => {
       const res = await verifyCode(ENCARGADO, wrong);
       expect(res.status).toBe(400);
       expect(errorCode(res.body)).toBe('invalid_code');
-      left.push((res.body as { attempts_left: number }).attempts_left);
+      left.push((res.body as { error: { attempts_left: number } }).error.attempts_left);
     }
     expect(left).toEqual([4, 3, 2, 1]);
 
@@ -206,7 +206,7 @@ describe('the 6-digit code in the magic-link email', () => {
     const res = await verifyCode('nobody@example.com', '123456');
     expect(res.status).toBe(400);
     expect(errorCode(res.body)).toBe('invalid_code');
-    expect(res.body).toHaveProperty('attempts_left');
+    expect(res.body).toHaveProperty('error.attempts_left');
   });
 
   it('a new request makes the old code stop working', async () => {
@@ -248,7 +248,7 @@ describe('the 6-digit code in the magic-link email', () => {
     }
     const limited = await verifyCode('unknown99@example.com', '123456', ip);
     expect(limited.status).toBe(429);
-    expect(errorCode(limited.body)).toBe('RATE_LIMITED');
+    expect(errorCode(limited.body)).toBe('rate_limited');
     expect(limited.headers['retry-after']).toBe('900');
   });
 
@@ -329,13 +329,13 @@ describe('code checks that refuse without signing in', () => {
       .set('Cookie', 'bp_csrf=verify-csrf')
       .send({});
     expect(res.status).toBe(400);
-    expect(errorCode(res.body)).toBe('VALIDATION_ERROR');
+    expect(errorCode(res.body)).toBe('validation_error');
   });
 
   it('answers VALIDATION_ERROR for a code that is not six digits', async () => {
     const res = await verifyCode(ENCARGADO, '12345');
     expect(res.status).toBe(400);
-    expect(errorCode(res.body)).toBe('VALIDATION_ERROR');
+    expect(errorCode(res.body)).toBe('validation_error');
   });
 });
 

@@ -183,8 +183,11 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         return;
       case 'locked':
         res.status(423).json({
-          error: { code: 'locked', message: 'PIN temporarily locked' },
-          locked_until: failure.lockedUntil.toISOString(),
+          error: {
+            code: 'locked',
+            message: 'PIN temporarily locked',
+            locked_until: failure.lockedUntil.toISOString(),
+          },
         });
         return;
       case 'no_pin':
@@ -194,8 +197,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         return;
       case 'wrong_pin':
         res.status(401).json({
-          error: { code: 'wrong_pin', message: 'Wrong PIN' },
-          attempts_left: failure.attemptsLeft,
+          error: { code: 'wrong_pin', message: 'Wrong PIN', attempts_left: failure.attemptsLeft },
         });
         return;
     }
@@ -212,7 +214,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         if (!parsed.success) {
           res
             .status(400)
-            .json({ error: { code: 'VALIDATION_ERROR', message: LOGIN_VALIDATION_MESSAGE } });
+            .json({ error: { code: 'validation_error', message: LOGIN_VALIDATION_MESSAGE } });
           return;
         }
 
@@ -224,14 +226,14 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         );
         if (!result.ok) {
           if (result.error.kind === 'no_staff_access') {
-            res
-              .status(403)
-              .json({ error: { code: 'FORBIDDEN', message: 'No panel access for this account' } });
+            res.status(403).json({
+              error: { code: 'no_panel_access', message: 'No panel access for this account' },
+            });
             return;
           }
           res
             .status(401)
-            .json({ error: { code: 'INVALID_CREDENTIALS', message: 'Invalid credentials' } });
+            .json({ error: { code: 'invalid_credentials', message: 'Invalid credentials' } });
           return;
         }
 
@@ -389,7 +391,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         if (!parsed.success) {
           res
             .status(400)
-            .json({ error: { code: 'VALIDATION_ERROR', message: MAGIC_LINK_VALIDATION_MESSAGE } });
+            .json({ error: { code: 'validation_error', message: MAGIC_LINK_VALIDATION_MESSAGE } });
           return;
         }
 
@@ -403,7 +405,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         if (typeof outcome !== 'string') {
           res.setHeader('Retry-After', String(outcome.retryAfterSeconds));
           res.status(429).json({
-            error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again later.' },
+            error: { code: 'rate_limited', message: 'Too many requests. Try again later.' },
           });
           return;
         }
@@ -427,7 +429,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         const parsed = magicLinkVerifySchema.safeParse(req.body);
         if (!parsed.success) {
           res.status(400).json({
-            error: { code: 'VALIDATION_ERROR', message: MAGIC_LINK_VERIFY_VALIDATION_MESSAGE },
+            error: { code: 'validation_error', message: MAGIC_LINK_VERIFY_VALIDATION_MESSAGE },
           });
           return;
         }
@@ -453,13 +455,16 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
             res.status(400).json({ error: { code: 'invalid_link', message: 'Link is not valid' } });
           } else if (result.reason === 'invalid_code') {
             res.status(400).json({
-              error: { code: 'invalid_code', message: 'Code is not valid' },
-              attempts_left: result.attemptsLeft ?? 0,
+              error: {
+                code: 'invalid_code',
+                message: 'Code is not valid',
+                attempts_left: result.attemptsLeft ?? 0,
+              },
             });
           } else if (result.reason === 'rate_limited') {
             res.setHeader('Retry-After', String(result.retryAfterSeconds));
             res.status(429).json({
-              error: { code: 'RATE_LIMITED', message: 'Too many attempts. Try again later.' },
+              error: { code: 'rate_limited', message: 'Too many attempts. Try again later.' },
             });
           } else if (result.reason === 'link_expired') {
             res
@@ -532,7 +537,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         if (!parsed.success) {
           res
             .status(400)
-            .json({ error: { code: 'VALIDATION_ERROR', message: SELF_PIN_VALIDATION_MESSAGE } });
+            .json({ error: { code: 'validation_error', message: SELF_PIN_VALIDATION_MESSAGE } });
           return;
         }
 
@@ -556,7 +561,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         if (!result.ok && result.reason === 'rate_limited') {
           res.setHeader('Retry-After', String(result.retryAfterSeconds));
           res.status(429).json({
-            error: { code: 'RATE_LIMITED', message: 'Too many attempts. Try again later.' },
+            error: { code: 'rate_limited', message: 'Too many attempts. Try again later.' },
           });
           return;
         }
@@ -592,7 +597,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         if (!parsed.success) {
           res
             .status(400)
-            .json({ error: { code: 'VALIDATION_ERROR', message: PIN_VALIDATION_MESSAGE } });
+            .json({ error: { code: 'validation_error', message: PIN_VALIDATION_MESSAGE } });
           return;
         }
 

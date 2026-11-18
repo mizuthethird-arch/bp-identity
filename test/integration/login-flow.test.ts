@@ -333,7 +333,7 @@ describe('refresh edge cases (integration)', () => {
         .post(REFRESH)
         .set(csrfHeaders({ bp_s_rt: 'any-token', bp_csrf: 'tok' }, 'tok'));
       expect(res.status).toBe(500);
-      expect((res.body as { error: { code: string } }).error.code).toBe('INTERNAL');
+      expect((res.body as { error: { code: string } }).error.code).toBe('internal');
       expect(res.text).not.toMatch(/ECONNREFUSED|127\.0\.0\.1|\.ts:/);
     } finally {
       await broken.end();
@@ -405,7 +405,7 @@ describe('logout edge cases (integration)', () => {
         .post(LOGOUT)
         .set(csrfHeaders({ bp_s_rt: 'any-token', bp_csrf: 'tok' }, 'tok'));
       expect(res.status).toBe(500);
-      expect((res.body as { error: { code: string } }).error.code).toBe('INTERNAL');
+      expect((res.body as { error: { code: string } }).error.code).toBe('internal');
       expect(res.text).not.toMatch(/ECONNREFUSED|127\.0\.0\.1|\.ts:/);
     } finally {
       await broken.end();

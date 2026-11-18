@@ -50,7 +50,7 @@ describe('errorHandler', () => {
 
     expect(captured.status).toBe(500);
     expect(captured.body).toEqual({
-      error: { code: 'INTERNAL', message: 'Internal server error' },
+      error: { code: 'internal', message: 'Internal server error' },
     });
     expect(logged).toHaveLength(1);
   });
@@ -63,7 +63,7 @@ describe('errorHandler', () => {
 
     expect(captured.status).toBe(413);
     expect(captured.body).toEqual({
-      error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body too large' },
+      error: { code: 'payload_too_large', message: 'Request body too large' },
     });
     expect(logged).toHaveLength(0);
   });

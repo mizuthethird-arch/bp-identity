@@ -243,7 +243,7 @@ describe('POST /api/v1/staff/auth/magic-link (request)', () => {
     expect((await requestLink(CUSTOMER)).status).toBe(202);
     const again = await requestLink(CUSTOMER);
     expect(again.status).toBe(429);
-    expect(errorCode(again.body)).toBe('RATE_LIMITED');
+    expect(errorCode(again.body)).toBe('rate_limited');
     const seconds = Number(again.headers['retry-after']);
     expect(Number.isInteger(seconds)).toBe(true);
     expect(seconds).toBeGreaterThanOrEqual(1);

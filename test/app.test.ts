@@ -96,7 +96,7 @@ describe('error handling [SEC]', () => {
     const payload = '<script>alert(1)</script>';
     const res = await request(app()).get(`/${encodeURIComponent(payload)}`);
     expect(res.status).toBe(404);
-    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: 'Route not found' } });
+    expect(res.body).toEqual({ error: { code: 'not_found', message: 'Route not found' } });
     expect(res.text).not.toContain('<script>');
   });
 
@@ -111,7 +111,7 @@ describe('error handling [SEC]', () => {
       .set('Content-Type', 'application/json')
       .send('{"name": <script>');
     expect(res.status).toBe(400);
-    expect(errorCode(res.body)).toBe('BAD_REQUEST');
+    expect(errorCode(res.body)).toBe('bad_request');
     expect(res.text).not.toMatch(/at |\.ts:|\.js:|Error:/);
     expect(res.text).not.toContain('<script>');
   });
@@ -123,7 +123,7 @@ describe('error handling [SEC]', () => {
       .set('Content-Type', 'application/json')
       .send(big);
     expect(res.status).toBe(413);
-    expect(errorCode(res.body)).toBe('PAYLOAD_TOO_LARGE');
+    expect(errorCode(res.body)).toBe('payload_too_large');
   });
 
   it('sets security headers via helmet', async () => {
@@ -166,6 +166,38 @@ describe('CORS and request IDs', () => {
     const id = res.headers['x-request-id'];
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
     expect(id).not.toContain('forged');
+  });
+});
+
+describe('CSRF origins', () => {
+  const TOKEN = 'csrf-origin-test-value';
+  const refreshFrom = (app: ReturnType<typeof createApp>, origin: string): request.Test =>
+    request(app)
+      .post('/api/v1/staff/auth/refresh')
+      .set('Origin', origin)
+      .set('X-CSRF-Token', TOKEN)
+      .set('Cookie', `bp_csrf=${TOKEN}`);
+
+  it('checks Origin against CSRF_ALLOWED_ORIGINS when that list is set', async () => {
+    const app = createApp({
+      env: { ...env, CORS_ORIGINS: [], CSRF_ALLOWED_ORIGINS: ['https://panel.example'] },
+      logger,
+      pool,
+    });
+    expect((await refreshFrom(app, 'https://panel.example')).status).not.toBe(403);
+    const blocked = await refreshFrom(app, 'https://evil.example');
+    expect(blocked.status).toBe(403);
+    expect(errorCode(blocked.body)).toBe('csrf');
+  });
+
+  it('falls back to CORS_ORIGINS when CSRF_ALLOWED_ORIGINS is empty', async () => {
+    const app = createApp({
+      env: { ...env, CORS_ORIGINS: ['https://cors.example'], CSRF_ALLOWED_ORIGINS: [] },
+      logger,
+      pool,
+    });
+    expect((await refreshFrom(app, 'https://cors.example')).status).not.toBe(403);
+    expect((await refreshFrom(app, 'https://evil.example')).status).toBe(403);
   });
 });
 
