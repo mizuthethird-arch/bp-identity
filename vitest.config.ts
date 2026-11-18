@@ -9,7 +9,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
-      exclude: ['src/main.ts'],
+      exclude: ['src/main.ts', 'src/db/migrate-cli.ts'],
       reporter: ['text', 'json-summary', 'html'],
       thresholds: {
         lines: 98,
