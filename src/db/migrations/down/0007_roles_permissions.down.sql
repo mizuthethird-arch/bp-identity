@@ -1,4 +1,4 @@
--- Reverses 0007_roles_permissions.sql. Run by hand, never by the runner.
+-- Reverses 0007_roles_permissions.sql. Run by hand or by `pnpm migrate down`, never at startup.
 ALTER TABLE identity_role_permissions DROP FOREIGN KEY fk_role_permissions_permission;
 ALTER TABLE identity_roles DROP FOREIGN KEY fk_identity_roles_venue;
 ALTER TABLE identity_roles DROP INDEX uq_identity_roles_venue_key;
