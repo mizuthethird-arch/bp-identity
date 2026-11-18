@@ -1,4 +1,40 @@
+import { isIP } from 'node:net';
 import { z } from 'zod';
+
+/** An IP address with an optional CIDR prefix, such as 10.0.0.0/8 or 2001:db8::/32. */
+function isAddressOrCidr(entry: string): boolean {
+  const [address, prefix, ...rest] = entry.split('/');
+  if (address === undefined || rest.length > 0) return false;
+  const version = isIP(address);
+  if (version === 0) return false;
+  if (prefix === undefined) return true;
+  return /^\d+$/.test(prefix) && Number(prefix) <= (version === 4 ? 32 : 128);
+}
+
+/**
+ * TRUST_PROXY is a hop count (how many reverse proxies sit in front of the app) or a
+ * comma-separated list of IP addresses and CIDR ranges that are trusted to set X-Forwarded-For.
+ * Express reads req.ip through it, so rate limits see the client, not the proxy.
+ */
+const trustProxy = z
+  .string()
+  .default('1')
+  .transform((raw, ctx) => {
+    const value = raw.trim();
+    if (/^\d+$/.test(value)) return Number(value);
+    const entries = value
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0);
+    if (entries.length === 0 || !entries.every(isAddressOrCidr)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'must be a hop count or a list of IP addresses or CIDR ranges',
+      });
+      return z.NEVER;
+    }
+    return entries;
+  });
 
 /** Comma-separated list, trimmed, with empty entries dropped. Used by CORS_ORIGINS and CSRF_ALLOWED_ORIGINS. */
 const commaList = z
@@ -65,6 +101,7 @@ const envSchema = z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
       .default('info'),
     CORS_ORIGINS: commaList,
+    TRUST_PROXY: trustProxy,
     DB_HOST: z.string().min(1),
     DB_PORT: z.coerce.number().int().min(1).max(65535).default(3306),
     DB_NAME: z.string().min(1),

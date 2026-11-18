@@ -149,6 +149,48 @@ describe('parseEnv', () => {
       expect(env.MAIL_FROM).toBe('no-reply@praza.local');
     });
 
+    describe('TRUST_PROXY', () => {
+      it('defaults to one proxy hop', () => {
+        expect(parseEnv(validSource).TRUST_PROXY).toBe(1);
+      });
+
+      it('accepts a hop count, including zero for no proxy', () => {
+        expect(parseEnv({ ...validSource, TRUST_PROXY: '2' }).TRUST_PROXY).toBe(2);
+        expect(parseEnv({ ...validSource, TRUST_PROXY: '0' }).TRUST_PROXY).toBe(0);
+      });
+
+      it('accepts a list of IP addresses and CIDR ranges, trimmed', () => {
+        const env = parseEnv({
+          ...validSource,
+          TRUST_PROXY: ' 10.0.0.0/8 , 192.168.1.1,2001:db8::/32 ,',
+        });
+        expect(env.TRUST_PROXY).toEqual(['10.0.0.0/8', '192.168.1.1', '2001:db8::/32']);
+      });
+
+      it('rejects anything that is neither a hop count nor a list of addresses', () => {
+        for (const value of [
+          'yes',
+          '-1',
+          '1.5',
+          'not-an-ip',
+          '10.0.0.0/33',
+          '2001:db8::/129',
+          ' , ',
+        ]) {
+          expect(() => parseEnv({ ...validSource, TRUST_PROXY: value })).toThrow(/TRUST_PROXY/);
+        }
+      });
+
+      it('rejects a CIDR with a non-numeric prefix or a second slash', () => {
+        expect(() => parseEnv({ ...validSource, TRUST_PROXY: '10.0.0.0/x' })).toThrow(
+          /TRUST_PROXY/,
+        );
+        expect(() => parseEnv({ ...validSource, TRUST_PROXY: '10.0.0.0/8/8' })).toThrow(
+          /TRUST_PROXY/,
+        );
+      });
+    });
+
     it('rejects a MAIL_FROM that is not an email address', () => {
       expect(() => parseEnv({ ...validSource, MAIL_FROM: 'not-an-address' })).toThrow(/MAIL_FROM/);
     });

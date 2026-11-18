@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
-import { parseEnv } from '../src/config/env.js';
+import { parseEnv, type Env } from '../src/config/env.js';
 import { createLogger } from '../src/logger.js';
 import { createPool, type DbPool } from '../src/db/pool.js';
 import { Writable } from 'node:stream';
@@ -29,6 +29,16 @@ beforeAll(() => {
 
 afterAll(async () => {
   await pool.end();
+});
+
+describe('trust proxy', () => {
+  it('passes TRUST_PROXY to Express, so req.ip is read through the configured hops', () => {
+    const trustOf = (TRUST_PROXY: Env['TRUST_PROXY']): unknown =>
+      createApp({ env: { ...env, TRUST_PROXY }, logger, pool }).get('trust proxy');
+    expect(trustOf(1)).toBe(1);
+    expect(trustOf(0)).toBe(0);
+    expect(trustOf(['10.0.0.0/8'])).toEqual(['10.0.0.0/8']);
+  });
 });
 
 describe('health endpoints', () => {
