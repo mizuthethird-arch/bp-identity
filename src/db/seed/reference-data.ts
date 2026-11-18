@@ -315,6 +315,22 @@ export async function seedReferenceData(pool: DbPool, venueId: string): Promise<
   }
 }
 
+/** The default venue of a development or test database. Its id matches the dev venue. */
+export const FIRST_VENUE_ID = '11111111-1111-1111-1111-111111111111';
+const FIRST_VENUE_NAME = 'Bar Praza';
+
+/**
+ * Inserts the default venue. A row that already exists is left as it is. Development and test
+ * only: the seed script refuses to run in production.
+ */
+export async function ensureDefaultVenue(pool: DbPool): Promise<string> {
+  await pool.execute('INSERT IGNORE INTO venue_venues (id, name) VALUES (?, ?)', [
+    FIRST_VENUE_ID,
+    FIRST_VENUE_NAME,
+  ]);
+  return FIRST_VENUE_ID;
+}
+
 /** Seeds the first venue of the database. Throws when no venue exists yet. */
 export async function seedFirstVenue(pool: DbPool): Promise<string> {
   const [rows] = await pool.query<RowDataPacket[]>(
