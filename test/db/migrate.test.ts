@@ -107,8 +107,9 @@ describe('migrateDown', () => {
     await migrateDown(pool, 2);
 
     const drops = statements.filter((s) => s.startsWith('DROP TABLE'));
-    expect(drops[0]).toContain('ordering_orders');
-    expect(drops.some((s) => s.includes('venue_settings'))).toBe(true);
+    expect(drops[0]).toContain('ops_audit_log');
+    expect(drops[1]).toContain('ordering_orders');
+    expect(drops).toHaveLength(2);
     const files = await upFiles();
     expect(ledger.rows.map((r) => r.name)).toEqual(files.slice(0, -2));
   });

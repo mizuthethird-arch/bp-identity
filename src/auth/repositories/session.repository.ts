@@ -1,4 +1,5 @@
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
+import type { Db } from '../../db/transaction.js';
 import type { DbPool } from '../../db/pool.js';
 
 export type SessionSurface = 'panel';
@@ -41,8 +42,8 @@ interface SessionRow extends RowDataPacket {
   device_id: string | null;
 }
 
-export async function insertSession(pool: DbPool, session: NewSession): Promise<void> {
-  await pool.execute(
+export async function insertSession(db: Db, session: NewSession): Promise<void> {
+  await db.execute(
     `INSERT INTO identity_sessions
        (id, user_id, staff_id, surface, auth_method, ip_hash, user_agent,
         expires_at, last_seen_at)

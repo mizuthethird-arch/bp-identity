@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { DbPool } from '../db/pool.js';
+import type { Db } from '../db/transaction.js';
 import {
   findSessionById,
   insertSession,
@@ -32,7 +33,8 @@ export interface CreatedSession {
 }
 
 export interface SessionService {
-  create(input: CreateSessionInput): Promise<CreatedSession>;
+  /** Pass the transaction's connection to write the session inside that transaction. */
+  create(input: CreateSessionInput, db?: Db): Promise<CreatedSession>;
   findActive(sessionId: string): Promise<SessionRecord | null>;
   refresh(sessionId: string): Promise<Date | null>;
   revoke(sessionId: string): Promise<boolean>;
@@ -54,12 +56,12 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
   };
 
   return {
-    async create(input) {
+    async create(input, db) {
       const sessionId = newId();
       const issuedAt = now();
       const expiresAt = new Date(issuedAt.getTime() + ttlMs);
 
-      await insertSession(pool, {
+      await insertSession(db ?? pool, {
         id: sessionId,
         userId: input.userId,
         staffId: input.staffId,

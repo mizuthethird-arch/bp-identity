@@ -103,9 +103,11 @@ export function createSelfPinService(deps: SelfPinServiceDeps): SelfPinService {
       if (input.deviceId !== null) {
         await resetDevicePinFailures(conn, input.deviceId);
       }
+      await audit.record(
+        { type: 'pin.self_reset', staffId: input.staffId, userId: input.userId },
+        conn,
+      );
     });
-
-    audit.record({ type: 'pin.self_reset', staffId: input.staffId, userId: input.userId });
     return { ok: true };
   }
 

@@ -54,8 +54,8 @@ describe('runCli', () => {
   it('down <n> reverts the newest n and names them', async () => {
     const { code, out, ledger } = await run(['down', '2'], await fullLedger());
     expect(code).toBe(0);
-    expect(out[0]).toBe('reverted: 0009_ordering_orders.sql, 0008_venue_status.sql');
-    expect(ledger.rows).toHaveLength(7);
+    expect(out[0]).toBe('reverted: 0010_ops_audit_log.sql, 0009_ordering_orders.sql');
+    expect(ledger.rows).toHaveLength(8);
   });
 
   it('down with no count or a bad count prints usage and exits 2 without touching the database', async () => {
@@ -63,7 +63,7 @@ describe('runCli', () => {
       const { code, err, ledger } = await run(argv, await fullLedger());
       expect(code).toBe(2);
       expect(err[0]).toMatch(/^usage: /);
-      expect(ledger.rows).toHaveLength(9);
+      expect(ledger.rows).toHaveLength(10);
     }
   });
 
@@ -74,7 +74,7 @@ describe('runCli', () => {
     expect(code).toBe(0);
     expect(out[0]).toBe('applied  0001_identity_schema.sql');
     expect(out[1]).toBe('pending  0002_staff_sessions.sql');
-    expect(out).toHaveLength(9);
+    expect(out).toHaveLength(10);
   });
 
   it('exits 1 with the reason when the runner refuses', async () => {

@@ -1,7 +1,16 @@
+import { randomUUID } from 'node:crypto';
 import type { AppLogger } from '../logger.js';
+import type { Db } from '../db/transaction.js';
+import { currentRequestScope } from './request-scope.js';
 
 export type AuditEvent =
-  | { type: 'login.succeeded'; userId: string; staffId: string; sessionId: string }
+  | {
+      type: 'login.succeeded';
+      userId: string;
+      staffId: string;
+      sessionId: string;
+      venueId?: string;
+    }
   | { type: 'login.failed'; reason: 'invalid_credentials' | 'account_locked'; userId?: string }
   | { type: 'login.forbidden'; reason: 'no_staff_access'; userId: string }
   | { type: 'login.rate_limited' }
@@ -9,11 +18,16 @@ export type AuditEvent =
   | { type: 'session.rejected'; reason: 'invalid_token' | 'revoked' | 'expired' }
   | { type: 'password.reset'; userId: string }
   | { type: 'pin.self_reset'; staffId: string; userId: string }
-  | { type: 'venue.pause'; staffId: string; duration: string }
-  | { type: 'venue.resume'; staffId: string };
+  | { type: 'venue.pause'; venueId: string; staffId: string; duration: string }
+  | { type: 'venue.resume'; venueId: string; staffId: string };
 
+/**
+ * Writes one audit row. Pass the connection of the transaction that holds the change, so the
+ * row commits or rolls back with it. A failed insert rejects, and the caller's transaction
+ * rolls back with it.
+ */
 export interface AuditLogger {
-  record(event: AuditEvent): void;
+  record(event: AuditEvent, db: Db): Promise<void>;
 }
 
 type AuditDetails = Record<string, string>;
@@ -21,6 +35,15 @@ type AuditDetails = Record<string, string>;
 interface AuditEntry {
   level: 'info' | 'warn';
   details: AuditDetails;
+}
+
+/** Who acted, on what, and in which venue, for one event. Nulls where the event does not say. */
+interface AuditRow {
+  venueId: string | null;
+  actorKind: 'user' | 'staff' | null;
+  actorId: string | null;
+  entity: string | null;
+  entityId: string | null;
 }
 
 /**
@@ -63,7 +86,10 @@ function toEntry(event: AuditEvent): AuditEntry {
     case 'password.reset':
       return { level: 'info', details: { userId: event.userId } };
     case 'venue.pause':
-      return { level: 'info', details: { staffId: event.staffId, duration: event.duration } };
+      return {
+        level: 'info',
+        details: { staffId: event.staffId, duration: event.duration },
+      };
     case 'venue.resume':
       return { level: 'info', details: { staffId: event.staffId } };
     case 'pin.self_reset':
@@ -76,10 +102,100 @@ function toEntry(event: AuditEvent): AuditEntry {
   }
 }
 
+/** The actor, venue and entity columns for an event. */
+function rowOf(event: AuditEvent): AuditRow {
+  switch (event.type) {
+    case 'login.succeeded':
+      return {
+        venueId: event.venueId ?? null,
+        actorKind: 'staff',
+        actorId: event.staffId,
+        entity: 'session',
+        entityId: event.sessionId,
+      };
+    case 'login.failed':
+      return {
+        venueId: null,
+        actorKind: event.userId === undefined ? null : 'user',
+        actorId: event.userId ?? null,
+        entity: 'user',
+        entityId: event.userId ?? null,
+      };
+    case 'login.forbidden':
+      return {
+        venueId: null,
+        actorKind: 'user',
+        actorId: event.userId,
+        entity: 'user',
+        entityId: event.userId,
+      };
+    case 'session.revoked':
+      return {
+        venueId: null,
+        actorKind: 'user',
+        actorId: event.userId,
+        entity: 'session',
+        entityId: event.sessionId,
+      };
+    case 'password.reset':
+      return {
+        venueId: null,
+        actorKind: 'user',
+        actorId: event.userId,
+        entity: 'user',
+        entityId: event.userId,
+      };
+    case 'pin.self_reset':
+      return {
+        venueId: null,
+        actorKind: 'staff',
+        actorId: event.staffId,
+        entity: 'staff',
+        entityId: event.staffId,
+      };
+    case 'venue.pause':
+    case 'venue.resume':
+      return {
+        venueId: event.venueId,
+        actorKind: 'staff',
+        actorId: event.staffId,
+        entity: 'venue',
+        entityId: event.venueId,
+      };
+    case 'login.rate_limited':
+    case 'session.rejected':
+      return { venueId: null, actorKind: null, actorId: null, entity: null, entityId: null };
+    default:
+      throw new Error('Unknown audit event type');
+  }
+}
+
 export function createAuditLogger(logger: AppLogger): AuditLogger {
   return {
-    record(event: AuditEvent): void {
+    async record(event: AuditEvent, db: Db): Promise<void> {
       const { level, details } = toEntry(event);
+      const row = rowOf(event);
+      const scope = currentRequestScope();
+
+      await db.execute(
+        `INSERT INTO ops_audit_log
+           (id, venue_id, actor_kind, actor_id, action, entity, entity_id, data, ip_hash, request_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          randomUUID(),
+          row.venueId,
+          row.actorKind,
+          row.actorId,
+          event.type,
+          row.entity,
+          row.entityId,
+          JSON.stringify(details),
+          scope.ipHash,
+          scope.requestId,
+        ],
+      );
+
+      // Logged only after the row is written, so a rolled-back change leaves no log line.
       const fields = { audit: true, event: event.type, ...details };
       if (level === 'warn') {
         logger.warn(fields, 'audit event');

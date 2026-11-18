@@ -201,6 +201,7 @@ export function createPasswordResetService(deps: PasswordResetServiceDeps): Pass
       await revokeUserSessions(conn, user.id, at);
       await invalidateOpenResets(conn, user.id, at);
       await invalidateOpenMagicLinks(conn, user.id, at);
+      await audit.record({ type: 'password.reset', userId: user.id }, conn);
       return 'ok';
     });
 
@@ -208,7 +209,6 @@ export function createPasswordResetService(deps: PasswordResetServiceDeps): Pass
     if (outcome === 'link_expired') return { ok: false, reason: 'link_expired' };
     if (outcome === 'no_access') return { ok: false, reason: 'no_panel_access' };
 
-    audit.record({ type: 'password.reset', userId: user.id });
     const notice = renderStaffPasswordChanged(input.locale);
     await mailer.send({
       to: user.email,

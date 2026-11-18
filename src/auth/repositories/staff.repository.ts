@@ -1,4 +1,5 @@
 import type { RowDataPacket } from 'mysql2';
+import type { Db } from '../../db/transaction.js';
 import type { DbPool } from '../../db/pool.js';
 
 export interface StaffRecord {
@@ -64,12 +65,12 @@ export async function findStaffById(pool: DbPool, staffId: string): Promise<Staf
 }
 
 export async function markStaffAccess(
-  pool: DbPool,
+  db: Db,
   staffId: string,
   at: Date,
   surface: 'panel',
 ): Promise<void> {
-  await pool.execute(
+  await db.execute(
     `UPDATE identity_staff_members
         SET last_access_at = ?, last_access_surface = ?
       WHERE id = ?`,

@@ -1,6 +1,7 @@
 import argon2 from 'argon2';
 import { randomUUID } from 'node:crypto';
 import type { DbPool } from '../db/pool.js';
+import { withTransaction } from '../db/transaction.js';
 import type { AuditLogger } from '../audit/audit-logger.js';
 import {
   findActiveUserByEmail,
@@ -56,15 +57,16 @@ async function verifyPassword(hash: string | null, password: string): Promise<bo
   }
 }
 
-function invalidCredentials(
-  audit: AuditLogger,
+async function invalidCredentials(
+  deps: LoginDeps,
   reason: 'invalid_credentials' | 'account_locked',
   userId?: string,
-): LoginResult {
-  audit.record(
+): Promise<LoginResult> {
+  await deps.audit.record(
     userId === undefined
       ? { type: 'login.failed', reason }
       : { type: 'login.failed', reason, userId },
+    deps.pool,
   );
   return { ok: false, error: { kind: 'invalid_credentials' } };
 }
@@ -87,34 +89,46 @@ export async function loginStaff(
   const passwordOk = await verifyPassword(user?.passwordHash ?? null, password);
 
   if (!user || !passwordOk) {
-    return invalidCredentials(audit, 'invalid_credentials', user?.id);
+    return invalidCredentials(deps, 'invalid_credentials', user?.id);
   }
   if (user.isLocked) {
-    return invalidCredentials(audit, 'account_locked', user.id);
+    return invalidCredentials(deps, 'account_locked', user.id);
   }
 
   const staff = await findActiveStaffByUserId(pool, user.id);
   if (!staff) {
-    audit.record({ type: 'login.forbidden', reason: 'no_staff_access', userId: user.id });
+    await audit.record(
+      { type: 'login.forbidden', reason: 'no_staff_access', userId: user.id },
+      pool,
+    );
     return { ok: false, error: { kind: 'no_staff_access' } };
   }
 
   const at = now();
-  const created = await sessions.create({
-    userId: user.id,
-    staffId: staff.id,
-    ipHash: context.ipHash,
-    userAgent: context.userAgent,
-  });
-
-  await markLastLogin(pool, user.id, at);
-  await markStaffAccess(pool, staff.id, at, 'panel');
-
-  audit.record({
-    type: 'login.succeeded',
-    userId: user.id,
-    staffId: staff.id,
-    sessionId: created.sessionId,
+  // The session, the last-login marks and the audit row commit together, or not at all.
+  const created = await withTransaction(pool, async (conn) => {
+    const session = await sessions.create(
+      {
+        userId: user.id,
+        staffId: staff.id,
+        ipHash: context.ipHash,
+        userAgent: context.userAgent,
+      },
+      conn,
+    );
+    await markLastLogin(conn, user.id, at);
+    await markStaffAccess(conn, staff.id, at, 'panel');
+    await audit.record(
+      {
+        type: 'login.succeeded',
+        userId: user.id,
+        staffId: staff.id,
+        sessionId: session.sessionId,
+        venueId: staff.venueId,
+      },
+      conn,
+    );
+    return session;
   });
 
   return {

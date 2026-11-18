@@ -1,4 +1,5 @@
 import type { RowDataPacket } from 'mysql2';
+import type { Db } from '../../db/transaction.js';
 import type { DbPool } from '../../db/pool.js';
 
 export interface UserRecord {
@@ -60,8 +61,8 @@ export async function findUserById(pool: DbPool, id: string): Promise<UserRecord
   return row ? toUserRecord(row) : null;
 }
 
-export async function markLastLogin(pool: DbPool, userId: string, at: Date): Promise<void> {
-  await pool.execute(
+export async function markLastLogin(db: Db, userId: string, at: Date): Promise<void> {
+  await db.execute(
     `UPDATE identity_users
         SET last_login_at = ?
       WHERE id = ?`,
