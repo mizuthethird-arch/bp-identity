@@ -54,7 +54,8 @@ export interface ForgotInput {
   locale: MailLocale;
 }
 
-export type ForgotOutcome = 'sent' | 'not_sent' | 'rate_limited';
+export type ForgotOutcome =
+  'sent' | 'not_sent' | { readonly outcome: 'rate_limited'; readonly retryAfterSeconds: number };
 
 export interface ResetInput {
   token: string;
@@ -65,7 +66,8 @@ export interface ResetInput {
 
 export type ResetResult =
   | { ok: true }
-  | { ok: false; reason: 'invalid_link' | 'link_expired' | 'no_panel_access' | 'rate_limited' }
+  | { ok: false; reason: 'invalid_link' | 'link_expired' | 'no_panel_access' }
+  | { ok: false; reason: 'rate_limited'; retryAfterSeconds: number }
   | { ok: false; reason: 'weak_password'; problems: PasswordProblem[] };
 
 export interface PasswordResetService {
@@ -128,7 +130,10 @@ export function createPasswordResetService(deps: PasswordResetServiceDeps): Pass
           );
     if (perEmail >= FORGOT_PER_EMAIL_PER_HOUR || perIp >= FORGOT_PER_IP_PER_WINDOW) {
       await recordAttempt('password_reset', subjectKey, input.ipHash, 'rate_limited', at);
-      return 'rate_limited';
+      // Upper bounds: the email limit is one hour, the IP limit is a 15-minute sliding window.
+      const retryAfterSeconds =
+        perEmail >= FORGOT_PER_EMAIL_PER_HOUR ? HOUR_MS / 1000 : WINDOW_MS / 1000;
+      return { outcome: 'rate_limited', retryAfterSeconds };
     }
     await recordAttempt('password_reset', subjectKey, input.ipHash, 'requested', at);
 
@@ -174,7 +179,7 @@ export function createPasswordResetService(deps: PasswordResetServiceDeps): Pass
           );
     await recordAttempt('password_reset', null, input.ipHash, 'reset', at);
     if (ipAttempts >= RESET_PER_IP_PER_WINDOW) {
-      return { ok: false, reason: 'rate_limited' };
+      return { ok: false, reason: 'rate_limited', retryAfterSeconds: WINDOW_MS / 1000 };
     }
     if (!TOKEN_SHAPE.test(input.token)) return { ok: false, reason: 'invalid_link' };
 

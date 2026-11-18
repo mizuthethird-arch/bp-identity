@@ -218,6 +218,7 @@ describe('POST /api/v1/staff/auth/password/forgot', () => {
     const limited = await forgot(OWNER);
     expect(limited.status).toBe(429);
     expect(errorCode(limited.body)).toBe('RATE_LIMITED');
+    expect(limited.headers['retry-after']).toBe('3600');
   });
 
   it('invalidates the earlier reset when a newer one is requested', async () => {
@@ -235,7 +236,9 @@ describe('POST /api/v1/staff/auth/password/forgot', () => {
     for (let i = 0; i < 10; i += 1) {
       expect((await forgot(`ip-${String(i)}@example.com`, ip)).status).toBe(202);
     }
-    expect((await forgot('ip-last@example.com', ip)).status).toBe(429);
+    const limited = await forgot('ip-last@example.com', ip);
+    expect(limited.status).toBe(429);
+    expect(limited.headers['retry-after']).toBe('900');
   });
 });
 
@@ -360,6 +363,7 @@ describe('POST /api/v1/staff/auth/password/reset', () => {
       .set('X-Forwarded-For', ip)
       .send({ token: randomBytes(32).toString('base64url'), new_password: NEW_PASSWORD });
     expect(limited.status).toBe(429);
+    expect(limited.headers['retry-after']).toBe('900');
   });
 
   it('invalidates the other open magic links of the account', async () => {

@@ -47,9 +47,10 @@ describe('POST forgot, scripted outcomes', () => {
   });
 
   it('answers 429 when the service limits the request', async () => {
-    forgot.mockResolvedValueOnce('rate_limited');
+    forgot.mockResolvedValueOnce({ outcome: 'rate_limited', retryAfterSeconds: 3600 });
     const res = await post(FORGOT, { email: 'owner@example.com' });
     expect(res.status).toBe(429);
+    expect(res.headers['retry-after']).toBe('3600');
     expect(res.body).toHaveProperty('error.code', 'RATE_LIMITED');
   });
 
@@ -86,10 +87,20 @@ describe('POST reset, scripted outcomes', () => {
     ['no_panel_access', 403, 'no_panel_access'],
     ['rate_limited', 429, 'RATE_LIMITED'],
   ])('maps %s to %i', async (reason, status, code) => {
-    reset.mockResolvedValueOnce({ ok: false, reason });
+    reset.mockResolvedValueOnce(
+      reason === 'rate_limited'
+        ? { ok: false, reason, retryAfterSeconds: 900 }
+        : { ok: false, reason },
+    );
     const res = await post(RESET, BODY);
     expect(res.status).toBe(status);
     expect(res.body).toHaveProperty('error.code', code);
+  });
+
+  it('sends the Retry-After of the limit that tripped on reset', async () => {
+    reset.mockResolvedValueOnce({ ok: false, reason: 'rate_limited', retryAfterSeconds: 900 });
+    const res = await post(RESET, BODY);
+    expect(res.headers['retry-after']).toBe('900');
   });
 
   it('answers 422 weak_password with the reasons', async () => {

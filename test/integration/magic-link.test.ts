@@ -226,11 +226,28 @@ describe('POST /api/v1/staff/auth/magic-link (request)', () => {
     expect(mailer.sent[0]?.subject).toBe('O teu código para entrar en Bar Praza');
   });
 
+  it('answers 429 with the 15-minute window as Retry-After after ten requests from one IP', async () => {
+    const ip = '198.51.100.61';
+    for (let i = 0; i < 10; i += 1) {
+      expect(
+        (await requestLink(`ip-limit-${String(i)}@example.com`, {}, { 'X-Forwarded-For': ip }))
+          .status,
+      ).toBe(202);
+    }
+    const limited = await requestLink('ip-limit-last@example.com', {}, { 'X-Forwarded-For': ip });
+    expect(limited.status).toBe(429);
+    expect(limited.headers['retry-after']).toBe('900');
+  });
+
   it('makes a second request for the same email wait 30 seconds', async () => {
     expect((await requestLink(CUSTOMER)).status).toBe(202);
     const again = await requestLink(CUSTOMER);
     expect(again.status).toBe(429);
     expect(errorCode(again.body)).toBe('RATE_LIMITED');
+    const seconds = Number(again.headers['retry-after']);
+    expect(Number.isInteger(seconds)).toBe(true);
+    expect(seconds).toBeGreaterThanOrEqual(1);
+    expect(seconds).toBeLessThanOrEqual(30);
   });
 
   it('allows a new request for the same email once 30 seconds have passed', async () => {

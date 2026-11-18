@@ -31,7 +31,7 @@ export interface SetOwnPinInput {
 
 export type SetOwnPinResult =
   | { ok: true }
-  | { ok: false; reason: 'rate_limited' }
+  | { ok: false; reason: 'rate_limited'; retryAfterSeconds: number }
   | { ok: false; reason: 'weak_pin'; problems: PinProblem[] };
 
 export interface SelfPinService {
@@ -79,7 +79,7 @@ export function createSelfPinService(deps: SelfPinServiceDeps): SelfPinService {
         outcome: 'rate_limited',
         at,
       });
-      return { ok: false, reason: 'rate_limited' };
+      return { ok: false, reason: 'rate_limited', retryAfterSeconds: HOUR_MS / 1000 };
     }
     await recordAuthAttempt(pool, {
       kind: 'pin_self',

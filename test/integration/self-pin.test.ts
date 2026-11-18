@@ -298,6 +298,7 @@ describe('PUT /api/v1/staff/me/pin', () => {
     const limited = await selfPin(NEW_PIN, { access: session.access, device: session.device });
     expect(limited.status).toBe(429);
     expect(limited.body).toHaveProperty('error.code', 'RATE_LIMITED');
+    expect(limited.headers['retry-after']).toBe('3600');
   });
 
   it('never writes the PIN to the logs, the responses, or the audit entries', async () => {

@@ -7,7 +7,7 @@ import { loginRequestSchema, LOGIN_VALIDATION_MESSAGE } from '../auth/dto/login-
 import { toLoginResponseDto } from '../auth/dto/login-response.dto.js';
 import type { SessionService } from '../auth/session.service.js';
 import type { RefreshTokenService } from '../auth/refresh-token.service.js';
-import { createLoginLimiter } from '../middleware/rate-limit.js';
+import { createIpLimiter, createLoginLimiter } from '../middleware/rate-limit.js';
 import { requestContext, type RequestContext } from '../middleware/request-context.js';
 import {
   requireStaff,
@@ -100,9 +100,24 @@ const DEVICE_NOT_REMEMBERED = {
 };
 const DEVICE_REVOKED = { error: { code: 'device_revoked', message: 'Device is no longer valid' } };
 
+const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
+
 export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
   const router = Router();
   const loginLimiter = createLoginLimiter();
+  // Refresh is called on every access-token renewal, so it has a generous per-IP budget.
+  const refreshLimiter = createIpLimiter({
+    windowMs: FIFTEEN_MINUTES_MS,
+    limit: 60,
+    message: 'Too many requests. Try again later.',
+  });
+  // Failed PIN answers only: a shared venue IP is not locked out by correct unlocks.
+  const pinLimiter = createIpLimiter({
+    windowMs: FIFTEEN_MINUTES_MS,
+    limit: 20,
+    failuresOnly: true,
+    message: 'Too many attempts. Try again later.',
+  });
   const loginDeps: LoginDeps = { pool: deps.pool, sessions: deps.sessions, audit: deps.audit };
   const accessSpec: CookieSpec = cookieSpec('staff_access', deps.cookies, {
     maxAgeSeconds: deps.accessTtlSeconds,
@@ -385,7 +400,8 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           locale: pickLocale(req.headers['accept-language']),
           rememberDevice: parsed.data.remember_device === true,
         });
-        if (outcome === 'rate_limited') {
+        if (typeof outcome !== 'string') {
+          res.setHeader('Retry-After', String(outcome.retryAfterSeconds));
           res.status(429).json({
             error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again later.' },
           });
@@ -441,6 +457,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
               attempts_left: result.attemptsLeft ?? 0,
             });
           } else if (result.reason === 'rate_limited') {
+            res.setHeader('Retry-After', String(result.retryAfterSeconds));
             res.status(429).json({
               error: { code: 'RATE_LIMITED', message: 'Too many attempts. Try again later.' },
             });
@@ -537,6 +554,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           deviceId,
         });
         if (!result.ok && result.reason === 'rate_limited') {
+          res.setHeader('Retry-After', String(result.retryAfterSeconds));
           res.status(429).json({
             error: { code: 'RATE_LIMITED', message: 'Too many attempts. Try again later.' },
           });
@@ -565,6 +583,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
   router.post(
     '/api/v1/staff/auth/pin',
     csrf,
+    pinLimiter,
     requestContext(),
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
@@ -647,6 +666,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
   router.post(
     '/api/v1/staff/auth/refresh',
     csrf,
+    refreshLimiter,
     requestContext(),
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {

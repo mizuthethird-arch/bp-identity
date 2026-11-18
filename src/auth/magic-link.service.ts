@@ -38,6 +38,7 @@ import {
 } from './repositories/staff.repository.js';
 import type { SessionService } from './session.service.js';
 import type { DeviceTokenService } from './device-token.service.js';
+import { secondsBetween } from './rate-limited.js';
 
 const MINUTE_MS = 60 * 1000;
 const SECOND_MS = 1000;
@@ -65,7 +66,8 @@ export interface MagicLinkServiceDeps {
   windowMs?: number;
 }
 
-export type MagicLinkRequestOutcome = 'sent' | 'not_sent' | 'rate_limited';
+export type MagicLinkRequestOutcome =
+  'sent' | 'not_sent' | { readonly outcome: 'rate_limited'; readonly retryAfterSeconds: number };
 
 export interface MagicLinkRequestInput {
   email: string;
@@ -96,7 +98,8 @@ export type MagicLinkFailure =
 
 export type MagicLinkVerifyResult =
   | { ok: true; signIn: MagicLinkSignIn }
-  | { ok: false; reason: MagicLinkFailure; attemptsLeft?: number };
+  | { ok: false; reason: Exclude<MagicLinkFailure, 'rate_limited'>; attemptsLeft?: number }
+  | { ok: false; reason: 'rate_limited'; retryAfterSeconds: number };
 
 export interface MagicLinkCodeInput extends MagicLinkSignInInput {
   /** The address the code was sent to. Normalised like a request. */
@@ -226,11 +229,17 @@ export function createMagicLinkService(deps: MagicLinkServiceDeps): MagicLinkSer
       input.ipHash === null
         ? 0
         : await countRequestsFromIp(pool, 'magic_link', 'requested', input.ipHash, since);
-    const cooling =
-      lastRequestAt !== null && at.getTime() - lastRequestAt.getTime() < emailCooldownMs;
+    // The cooldown runs for emailCooldownMs after the last request for this email.
+    const cooldownEndsAt =
+      lastRequestAt === null ? at : new Date(lastRequestAt.getTime() + emailCooldownMs);
+    const cooling = cooldownEndsAt.getTime() > at.getTime();
     if (cooling || perIp >= maxPerIp) {
       await recordAttempt(subjectKey, input.ipHash, 'rate_limited', at);
-      return 'rate_limited';
+      // The per-IP limit is a sliding window, so its whole length is the upper bound. The
+      // cooldown ends at a known time.
+      const retryAfterSeconds =
+        perIp >= maxPerIp ? Math.ceil(windowMs / 1000) : secondsBetween(at, cooldownEndsAt);
+      return { outcome: 'rate_limited', retryAfterSeconds };
     }
     await recordAttempt(subjectKey, input.ipHash, 'requested', at);
 
@@ -309,7 +318,7 @@ export function createMagicLinkService(deps: MagicLinkServiceDeps): MagicLinkSer
         : await countRequestsFromIp(pool, 'magic_link', 'code_wrong', input.ipHash, since);
     if (ipFailures >= CODE_IP_ATTEMPTS) {
       await recordAttempt(subjectKey, input.ipHash, 'rate_limited', at);
-      return { ok: false, reason: 'rate_limited' };
+      return { ok: false, reason: 'rate_limited', retryAfterSeconds: Math.ceil(windowMs / 1000) };
     }
 
     // Every wrong answer looks the same from outside: unknown email, no link, or a

@@ -249,6 +249,7 @@ describe('the 6-digit code in the magic-link email', () => {
     const limited = await verifyCode('unknown99@example.com', '123456', ip);
     expect(limited.status).toBe(429);
     expect(errorCode(limited.body)).toBe('RATE_LIMITED');
+    expect(limited.headers['retry-after']).toBe('900');
   });
 
   it('never writes the code or the token to the logs or to a response body', async () => {

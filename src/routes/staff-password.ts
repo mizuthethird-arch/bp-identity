@@ -53,7 +53,8 @@ export function createStaffPasswordRouter(deps: StaffPasswordRouterDeps): Router
           ipHash: context.ipHash,
           locale: pickLocale(req.headers['accept-language']),
         });
-        if (outcome === 'rate_limited') {
+        if (typeof outcome !== 'string') {
+          res.setHeader('Retry-After', String(outcome.retryAfterSeconds));
           res.status(429).json({
             error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again later.' },
           });
@@ -109,6 +110,7 @@ export function createStaffPasswordRouter(deps: StaffPasswordRouterDeps): Router
             });
             return;
           case 'rate_limited':
+            res.setHeader('Retry-After', String(result.retryAfterSeconds));
             res.status(429).json({
               error: { code: 'RATE_LIMITED', message: 'Too many attempts. Try again later.' },
             });
