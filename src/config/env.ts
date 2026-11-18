@@ -71,7 +71,6 @@ const envSchema = z
     DB_USER: z.string().min(1),
     DB_PASSWORD: z.string().min(1),
     DB_CONNECTION_LIMIT: z.coerce.number().int().min(1).max(100).default(10),
-    JWT_SECRET: z.string().min(32),
     JWT_SIGNING_KEYS: signingKeysVariable,
     JWT_ACTIVE_KID: z.string().min(1),
     JWT_ISSUER: z.string().min(1).default('bar-praza-api'),

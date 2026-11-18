@@ -1,3 +1,6 @@
+import { generateKeyPairSync } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseEnv } from '../../src/config/env.js';
 
@@ -16,7 +19,6 @@ const validSource = {
   DB_USER: 'app',
   DB_PASSWORD: 'super-secret-value',
   DB_NAME: 'dashboard',
-  JWT_SECRET: 'j'.repeat(32),
   JWT_SIGNING_KEYS: JSON.stringify([signingKey]),
   JWT_ACTIVE_KID: 'k1',
 };
@@ -35,21 +37,47 @@ function errorMessageOf(run: () => unknown): string {
 }
 
 describe('parseEnv', () => {
-  it('requires a JWT_SECRET of at least 32 characters', () => {
-    const { JWT_SECRET: _omit, ...rest } = validSource;
-    expect(() => parseEnv(rest)).toThrow(/JWT_SECRET/);
-    expect(() => parseEnv({ ...validSource, JWT_SECRET: 'short' })).toThrow(/JWT_SECRET/);
+  it('boots without JWT_SECRET, which the schema no longer reads', () => {
+    expect(() => parseEnv(validSource)).not.toThrow();
+    expect(() => parseEnv({ ...validSource, JWT_SECRET: 'short' })).not.toThrow();
+    expect(parseEnv(validSource)).not.toHaveProperty('JWT_SECRET');
   });
 
-  it('never echoes the JWT_SECRET value in the error message', () => {
-    const leaked = 'leaky-short';
-    try {
-      parseEnv({ ...validSource, JWT_SECRET: leaked, DB_PORT: 'nope' });
-      expect.fail('expected parseEnv to throw');
-    } catch (error) {
-      const message = error instanceof Error ? error.message : '';
-      expect(message).toContain('JWT_SECRET');
-      expect(message).not.toContain(leaked);
+  it('boots from the .env.example variables once signing keys are generated', () => {
+    const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const jwk = privateKey.export({ format: 'jwk' });
+    const kid = 'generated-1';
+    const example = readFileSync(join(import.meta.dirname, '..', '..', '.env.example'), 'utf8');
+    const source: Record<string, string> = {};
+    for (const line of example.split('\n')) {
+      if (line.trim() === '' || line.startsWith('#')) continue;
+      const separator = line.indexOf('=');
+      source[line.slice(0, separator)] = line.slice(separator + 1);
+    }
+    source.JWT_SIGNING_KEYS = JSON.stringify([{ ...jwk, kid }]);
+    source.JWT_ACTIVE_KID = kid;
+
+    const env = parseEnv(source);
+    expect(env.JWT_ACTIVE_KID).toBe(kid);
+    expect(env.signingKeys).toHaveLength(1);
+  });
+
+  it('.env.example no longer lists JWT_SECRET and names every staff session variable', () => {
+    const example = readFileSync(join(import.meta.dirname, '..', '..', '.env.example'), 'utf8');
+    const names = example
+      .split('\n')
+      .filter((line) => line.includes('=') && !line.startsWith('#'))
+      .map((line) => line.slice(0, line.indexOf('=')));
+    expect(names).not.toContain('JWT_SECRET');
+    for (const name of [
+      'JWT_SIGNING_KEYS',
+      'JWT_ACTIVE_KID',
+      'PANEL_URL',
+      'COOKIE_SECURE',
+      'COOKIE_NAME_PREFIX',
+      'CSRF_ALLOWED_ORIGINS',
+    ]) {
+      expect(names).toContain(name);
     }
   });
 
