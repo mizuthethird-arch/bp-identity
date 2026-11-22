@@ -57,12 +57,12 @@ describe('cookieSpec', () => {
     expect(cookieSpec('csrf', hostPrefixed).name).toBe('__Host-bp_csrf');
   });
 
-  it('throws when a __Host- cookie would use a non-root path', () => {
-    // staff_refresh is the only kind whose path is not '/', so a __Host- prefixed
-    // refresh cookie is rejected by the Path=/ invariant.
-    expect(() => cookieSpec('staff_refresh', hostPrefixed, { maxAgeSeconds: 60 })).toThrow(
-      /Path=\//,
-    );
+  it('keeps the refresh cookie name plain under the __Host- prefix because its path is not /', () => {
+    expect(cookieSpec('staff_refresh', hostPrefixed, { maxAgeSeconds: 60 })).toMatchObject({
+      name: 'bp_s_rt',
+      path: '/api/v1/staff/auth',
+      secure: true,
+    });
   });
 
   it('throws when a __Host- prefix is combined with secure=false', () => {

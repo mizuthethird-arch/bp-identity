@@ -22,7 +22,7 @@ export const DEVICE_COOKIE_MAX_AGE_SECONDS = 2592000;
 
 /**
  * Builds the attributes for one auth cookie. Throws when a `__Host-` prefix would be
- * combined with a non-root path or without `Secure`, since browsers reject such cookies.
+ * combined with a cookie that is not `Secure`. The refresh cookie has a non-root path and never takes the prefix.
  */
 export function cookieSpec(
   kind: CookieKind,
@@ -52,7 +52,7 @@ export function cookieSpec(
         throw new Error('staff_refresh cookie requires maxAgeSeconds');
       }
       spec = {
-        name: `${prefix}bp_s_rt`,
+        name: 'bp_s_rt',
         path: STAFF_REFRESH_PATH,
         maxAgeSeconds: opts.maxAgeSeconds,
         httpOnly: true,
@@ -72,13 +72,8 @@ export function cookieSpec(
       break;
   }
 
-  if (prefix === '__Host-') {
-    if (!spec.secure) {
-      throw new Error('__Host- cookies must be Secure');
-    }
-    if (spec.path !== '/') {
-      throw new Error('__Host- cookies must use Path=/');
-    }
+  if (prefix === '__Host-' && !spec.secure) {
+    throw new Error('__Host- cookies must be Secure');
   }
 
   return spec;
