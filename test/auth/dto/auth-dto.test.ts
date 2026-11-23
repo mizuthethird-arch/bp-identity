@@ -77,15 +77,23 @@ describe('loginRequestSchema', () => {
   });
 });
 
+const SESSION = { permissions: ['orders.view'], expiresAt: new Date('2026-11-23T09:00:00.000Z') };
+
 describe('toLoginResponseDto', () => {
   it('returns exactly the whitelisted nested fields', () => {
     const dto: LoginResponseDto = toLoginResponseDto(
       { id: 'u1', email: 'a@example.com', displayName: 'Ana' },
       { id: 's1', venueId: 'v1', role: 'manager' },
+      SESSION,
     );
     expect(dto).toEqual({
       user: { id: 'u1', email: 'a@example.com', displayName: 'Ana' },
       staff: { id: 's1', venueId: 'v1', role: 'manager' },
+      staff_id: 's1',
+      display_name: 'Ana',
+      role: 'manager',
+      permissions: ['orders.view'],
+      expires_at: '2026-11-23T09:00:00.000Z',
     });
   });
 
@@ -105,9 +113,17 @@ describe('toLoginResponseDto', () => {
       sessionToken: 'jwt-token',
     } as unknown as { id: string; venueId: string; role: string };
 
-    const dto = toLoginResponseDto(user, staff);
+    const dto = toLoginResponseDto(user, staff, SESSION);
 
-    expect(Object.keys(dto)).toEqual(['user', 'staff']);
+    expect(Object.keys(dto).sort()).toEqual([
+      'display_name',
+      'expires_at',
+      'permissions',
+      'role',
+      'staff',
+      'staff_id',
+      'user',
+    ]);
     expect(Object.keys(dto.user).sort()).toEqual(['displayName', 'email', 'id']);
     expect(Object.keys(dto.staff).sort()).toEqual(['id', 'role', 'venueId']);
     expect(JSON.stringify(dto)).not.toContain('passwordHash');

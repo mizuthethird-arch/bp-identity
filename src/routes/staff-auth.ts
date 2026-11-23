@@ -4,7 +4,7 @@ import type { AuditLogger } from '../audit/audit-logger.js';
 import type { DbPool } from '../db/pool.js';
 import { loginStaff, type LoginDeps } from '../auth/login.service.js';
 import { loginRequestSchema, LOGIN_VALIDATION_MESSAGE } from '../auth/dto/login-request.dto.js';
-import { toLoginResponseDto } from '../auth/dto/login-response.dto.js';
+import { toLoginResponseDto, type SessionGrant } from '../auth/dto/login-response.dto.js';
 import type { SessionService } from '../auth/session.service.js';
 import type { RefreshTokenService } from '../auth/refresh-token.service.js';
 import { createIpLimiter, createLoginLimiter } from '../middleware/rate-limit.js';
@@ -14,6 +14,7 @@ import {
   type StaffAuthDeps,
   type StaffPrincipal,
 } from '../middleware/require-staff.js';
+import { decodeJwt } from 'jose';
 import { parseCookies } from '../middleware/cookies.js';
 import { csrfProtection } from '../middleware/csrf.js';
 import {
@@ -169,6 +170,19 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
     ]);
   }
 
+  /** Expiry of the access token the guard already verified. */
+  function accessExpiry(req: Request): Date {
+    const token = String(parseCookies(req.headers.cookie).get(accessSpec.name));
+    return new Date(Number(decodeJwt(token).exp) * 1000);
+  }
+
+  async function grantFor(role: string): Promise<SessionGrant> {
+    return {
+      permissions: await deps.permissionsForRole(role),
+      expiresAt: new Date(Date.now() + deps.accessTtlSeconds * 1000),
+    };
+  }
+
   function issueAccessToken(claims: StaffAccessClaims): Promise<string> {
     return signStaffAccessToken(claims, verifyConfig(deps), deps.accessTtlSeconds);
   }
@@ -273,7 +287,9 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         }
 
         setAuthCookies(res, { access, refresh: refresh.token, csrf: randomToken(), device });
-        res.status(200).json(toLoginResponseDto(result.user, result.staff));
+        res
+          .status(200)
+          .json(toLoginResponseDto(result.user, result.staff, await grantFor(result.staff.role)));
       } catch (error) {
         next(error);
       }
@@ -309,6 +325,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
             sessionId: principal.sessionId,
             authMethod: principal.amr,
             hasPin: (await findStaffPin(deps.pool, principal.staffId)) !== null,
+            expiresAt: accessExpiry(req),
           }),
         );
       } catch (error) {
@@ -504,11 +521,15 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         });
         // Same body as a password sign-in, which the staff app already reads.
         res.status(200).json(
-          toLoginResponseDto(signIn.user, {
-            id: signIn.staff.id,
-            venueId: signIn.staff.venueId,
-            role: signIn.staff.roleKey,
-          }),
+          toLoginResponseDto(
+            signIn.user,
+            {
+              id: signIn.staff.id,
+              venueId: signIn.staff.venueId,
+              role: signIn.staff.roleKey,
+            },
+            await grantFor(signIn.staff.roleKey),
+          ),
         );
       } catch (error) {
         next(error);
@@ -664,6 +685,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
             toLoginResponseDto(
               { id: user.id, email: user.email, displayName: user.displayName },
               { id: staff.id, venueId: staff.venueId, role: staff.roleKey },
+              await grantFor(staff.roleKey),
             ),
           );
       } catch (error) {

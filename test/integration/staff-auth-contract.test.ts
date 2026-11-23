@@ -103,8 +103,7 @@ function cookieValue(lines: string[], name: string): string {
 const pointer = (text: string): string => text.replaceAll('~', '~0').replaceAll('/', '~1');
 
 /**
- * Fails when the status is not documented for the route or an error body does not match its
- * schema. Success bodies are not compared yet: the monolith returns its own session shape.
+ * Fails when the status is not documented for the route or the body does not match its schema.
  */
 function expectMatchesSpec(
   path: string,
@@ -113,7 +112,6 @@ function expectMatchesSpec(
 ): void {
   const documented = spec.paths[path]?.[method]?.responses[String(res.status)];
   expect(documented, `${method} ${path} does not document ${String(res.status)}`).toBeDefined();
-  if (res.status === 200) return;
   const ref = documented?.$ref;
   const location =
     ref === undefined ? `#/paths/${pointer(path)}/${method}/responses/${String(res.status)}` : ref;
@@ -207,6 +205,21 @@ describe('staff auth responses match @barpraza/contracts identity.yaml', () => {
       );
     expect(res.status).toBe(204);
     expectMatchesSpec('/staff/auth/refresh', 'post', res);
+  });
+
+  it('POST /staff/auth/pin 200 returns the session fields', async () => {
+    const device = cookieValue(
+      cookies(await login(EMAIL, { remember_device: true })),
+      DEVICE_COOKIE,
+    );
+    const res = await request(makeApp())
+      .post(`${API}/staff/auth/pin`)
+      .set('Origin', ORIGIN)
+      .set('X-CSRF-Token', CSRF)
+      .set('Cookie', `${DEVICE_COOKIE}=${device}; bp_csrf=${CSRF}`)
+      .send({ pin: PIN });
+    expect(res.status).toBe(200);
+    expectMatchesSpec('/staff/auth/pin', 'post', res);
   });
 
   it('POST /staff/auth/pin keeps attempts_left and locked_until inside the error', async () => {
