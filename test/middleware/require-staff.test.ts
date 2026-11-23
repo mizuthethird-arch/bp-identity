@@ -40,9 +40,13 @@ function harness(overrides: Partial<StaffAuthDeps> = {}): Harness {
   return { deps, roleLookups };
 }
 
-function buildApp(deps: StaffAuthDeps, permission?: string): Express {
+function buildApp(
+  deps: StaffAuthDeps,
+  permission?: string,
+  options?: { deactivatedStaffIs403: boolean },
+): Express {
   const app = express();
-  app.get('/protected', requireStaff(deps, permission), (req, res) => {
+  app.get('/protected', requireStaff(deps, permission, options), (req, res) => {
     res.status(200).json({ staff: req.staff ?? null });
   });
   return app;
@@ -84,6 +88,46 @@ describe('requireStaff', () => {
     const res = await request(buildApp(deps)).get('/protected').set('Cookie', `${COOKIE}=${TOKEN}`);
     expect(res.status).toBe(401);
     expect(res.body).toEqual({ error: { code: 'session_expired', message: 'Session expired' } });
+  });
+
+  describe('with deactivatedStaffIs403', () => {
+    const inactive = { isSessionAndStaffActive: () => Promise.resolve(false) };
+    const options = { deactivatedStaffIs403: true };
+
+    it('returns 403 no_panel_access when the session is live but the staff member is deactivated', async () => {
+      const { deps } = harness({ ...inactive, isStaffDeactivated: () => Promise.resolve(true) });
+      const res = await request(buildApp(deps, undefined, options))
+        .get('/protected')
+        .set('Cookie', `${COOKIE}=${TOKEN}`);
+      expect(res.status).toBe(403);
+      expect(res.body).toEqual({
+        error: { code: 'no_panel_access', message: 'No panel access for this account' },
+      });
+    });
+
+    it('keeps 401 when the session itself is dead', async () => {
+      const { deps } = harness({ ...inactive, isStaffDeactivated: () => Promise.resolve(false) });
+      const res = await request(buildApp(deps, undefined, options))
+        .get('/protected')
+        .set('Cookie', `${COOKIE}=${TOKEN}`);
+      expect(res.status).toBe(401);
+    });
+
+    it('keeps 401 when no deactivation check is configured', async () => {
+      const { deps } = harness(inactive);
+      const res = await request(buildApp(deps, undefined, options))
+        .get('/protected')
+        .set('Cookie', `${COOKIE}=${TOKEN}`);
+      expect(res.status).toBe(401);
+    });
+
+    it('is off by default: a deactivated staff member still gets 401', async () => {
+      const { deps } = harness({ ...inactive, isStaffDeactivated: () => Promise.resolve(true) });
+      const res = await request(buildApp(deps))
+        .get('/protected')
+        .set('Cookie', `${COOKIE}=${TOKEN}`);
+      expect(res.status).toBe(401);
+    });
   });
 
   it('passes a valid token with the permission present and sets req.staff', async () => {

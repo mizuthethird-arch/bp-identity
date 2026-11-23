@@ -180,6 +180,21 @@ describe('staff auth responses match @barpraza/contracts identity.yaml', () => {
     expectMatchesSpec('/staff/auth/me', 'get', res);
   });
 
+  it('GET /staff/auth/me answers 403 no_panel_access when the staff member is deactivated', async () => {
+    const access = cookieValue(cookies(await login()), 'bp_s_at');
+    await pool.query('UPDATE identity_staff_members SET is_active = 0 WHERE id = ?', [staffId]);
+    try {
+      const res = await request(makeApp())
+        .get(`${API}/staff/auth/me`)
+        .set('Cookie', `bp_s_at=${access}`);
+      expect(res.status).toBe(403);
+      expect(res.body).toHaveProperty('error.code', 'no_panel_access');
+      expectMatchesSpec('/staff/auth/me', 'get', res);
+    } finally {
+      await pool.query('UPDATE identity_staff_members SET is_active = 1 WHERE id = ?', [staffId]);
+    }
+  });
+
   it('POST /staff/auth/refresh answers 204 with no body', async () => {
     const lines = cookies(await login());
     const res = await request(makeApp())

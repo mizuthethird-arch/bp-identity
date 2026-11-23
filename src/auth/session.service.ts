@@ -39,6 +39,7 @@ export interface SessionService {
   refresh(sessionId: string): Promise<Date | null>;
   revoke(sessionId: string): Promise<boolean>;
   isActive(sessionId: string, staffId: string): Promise<boolean>;
+  isStaffDeactivated(sessionId: string, staffId: string): Promise<boolean>;
 }
 
 export function createSessionService(deps: SessionServiceDeps): SessionService {
@@ -107,6 +108,14 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
 
       const staff = await findStaffById(pool, staffId);
       return staff !== null;
+    },
+
+    /** True when the session is live and belongs to this staff member, who is no longer active. */
+    async isStaffDeactivated(sessionId, staffId) {
+      const session = await findActive(sessionId);
+      if (!session || session.staffId !== staffId) return false;
+
+      return (await findStaffById(pool, staffId)) === null;
     },
   };
 }

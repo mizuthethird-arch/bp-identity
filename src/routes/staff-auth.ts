@@ -134,11 +134,16 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
     allowedOrigins: deps.csrfAllowedOrigins,
     csrfCookieName,
   });
-  const requireAuth = requireStaff({
+  const staffAuthDeps: StaffAuthDeps = {
     accessCookieName: accessSpec.name,
     verifyAccess: async (token) => verifyStaffAccessToken(token, verifyConfig(deps)),
     isSessionAndStaffActive: (sid, stf) => deps.sessions.isActive(sid, stf),
+    isStaffDeactivated: (sid: string, stf: string) => deps.sessions.isStaffDeactivated(sid, stf),
     permissionsForRole: deps.permissionsForRole,
+  };
+  const requireAuth = requireStaff(staffAuthDeps);
+  const requireAuthOrNoPanelAccess = requireStaff(staffAuthDeps, undefined, {
+    deactivatedStaffIs403: true,
   });
 
   /** Sets the access, refresh and CSRF cookies in one header. CSRF is readable by JS. */
@@ -278,7 +283,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
   // ── GET /api/v1/staff/auth/me ──────────────────────────────────────────────
   router.get(
     '/api/v1/staff/auth/me',
-    requireAuth,
+    requireAuthOrNoPanelAccess,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
         const principal = (req as AuthenticatedRequest).staff;

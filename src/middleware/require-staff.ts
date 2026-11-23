@@ -28,6 +28,8 @@ export interface StaffAuthDeps {
   verifyAccess(token: string): Promise<StaffAccessClaimsLike | null>;
   /** Should be cached by the caller for 60 s. */
   isSessionAndStaffActive(sessionId: string, staffId: string): Promise<boolean>;
+  /** True when the session is live but its staff member was deactivated. Optional. */
+  isStaffDeactivated?(sessionId: string, staffId: string): Promise<boolean>;
   /** Cached by the caller. */
   permissionsForRole(roleKey: string): Promise<ReadonlyArray<string>>;
   now?: () => number;
@@ -46,6 +48,10 @@ const SESSION_EXPIRED_BODY = {
   error: { code: 'session_expired', message: 'Session expired' },
 } as const;
 
+const NO_PANEL_ACCESS_BODY = {
+  error: { code: 'no_panel_access', message: 'No panel access for this account' },
+} as const;
+
 const FORBIDDEN_BODY = {
   error: { code: 'forbidden', message: 'Insufficient permissions' },
 } as const;
@@ -57,6 +63,7 @@ const FORBIDDEN_BODY = {
 async function authorize(
   deps: StaffAuthDeps,
   permission: string | undefined,
+  deactivatedStaffIs403: boolean,
   req: Request,
   res: Response,
 ): Promise<boolean> {
@@ -76,6 +83,10 @@ async function authorize(
   // so the client calls refresh (which then fails for deactivated staff).
   const active = await deps.isSessionAndStaffActive(claims.sid, claims.stf);
   if (!active) {
+    if (deactivatedStaffIs403 && (await deps.isStaffDeactivated?.(claims.sid, claims.stf))) {
+      res.status(403).json(NO_PANEL_ACCESS_BODY);
+      return false;
+    }
     res.status(401).json(SESSION_EXPIRED_BODY);
     return false;
   }
@@ -105,10 +116,14 @@ async function authorize(
  * failures (for example a dependency outage) are forwarded to the error
  * handler rather than reported as 401.
  */
-export function requireStaff(deps: StaffAuthDeps, permission?: string): RequestHandler {
+export function requireStaff(
+  deps: StaffAuthDeps,
+  permission?: string,
+  options: { deactivatedStaffIs403: boolean } = { deactivatedStaffIs403: false },
+): RequestHandler {
   return (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
-    authorize(deps, permission, req, res).then(
+    authorize(deps, permission, options.deactivatedStaffIs403, req, res).then(
       (passed) => {
         if (passed) {
           next();

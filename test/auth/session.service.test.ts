@@ -186,4 +186,34 @@ describe('session.service', () => {
       expect(findStaffById).not.toHaveBeenCalled();
     });
   });
+
+  describe('isStaffDeactivated', () => {
+    it('is true when the session is live but its staff member is no longer active', async () => {
+      vi.mocked(findSessionById).mockResolvedValue(liveRow);
+      vi.mocked(findStaffById).mockResolvedValue(null);
+      await expect(makeService().isStaffDeactivated(SESSION_ID, STAFF_ID)).resolves.toBe(true);
+    });
+
+    it('is false when the staff member is still active', async () => {
+      vi.mocked(findSessionById).mockResolvedValue(liveRow);
+      vi.mocked(findStaffById).mockResolvedValue({
+        id: STAFF_ID,
+        userId: USER_ID,
+        venueId: 'venue-1',
+        roleKey: 'owner',
+        roleLabel: 'Encargado',
+      });
+      await expect(makeService().isStaffDeactivated(SESSION_ID, STAFF_ID)).resolves.toBe(false);
+    });
+
+    it('is false for a revoked session or another staff member, without checking staff', async () => {
+      vi.mocked(findSessionById).mockResolvedValue({ ...liveRow, revokedAt: NOW });
+      await expect(makeService().isStaffDeactivated(SESSION_ID, STAFF_ID)).resolves.toBe(false);
+      vi.mocked(findSessionById).mockResolvedValue(liveRow);
+      await expect(makeService().isStaffDeactivated(SESSION_ID, 'other-staff')).resolves.toBe(
+        false,
+      );
+      expect(findStaffById).not.toHaveBeenCalled();
+    });
+  });
 });
