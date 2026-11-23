@@ -3,3 +3,4 @@ dist
 coverage
 pnpm-lock.yaml
 agents-brain
+test/contract/identity.yaml

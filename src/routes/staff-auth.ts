@@ -286,9 +286,9 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         const staff = await findStaffById(deps.pool, principal.staffId);
         const venue = await findVenueById(deps.pool, principal.venueId);
         if (!user || !staff || !venue) {
-          // The token is structurally valid but no longer maps to a live account:
-          // this is a dead session, not a permission problem.
-          res.status(401).json(ERROR_SESSION_EXPIRED);
+          res.status(403).json({
+            error: { code: 'no_panel_access', message: 'No panel access for this account' },
+          });
           return;
         }
         res.setHeader('Cache-Control', 'no-store');

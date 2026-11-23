@@ -1,0 +1,1266 @@
+openapi: 3.1.0
+info:
+  title: Bar Praza Identity API
+  version: 0.1.0
+  description: "HTTP contract of the identity service. Errors use { error: { code, message } } with lowercase codes. Money is integer euro cents. x-access is one of pub, auth, admin:<permission>, hook, sys."
+servers:
+  - url: /api/v1
+paths:
+  /staff/auth/login:
+    post:
+      summary: Log in with email and password
+      operationId: staffLogin
+      tags:
+        - staff-auth
+      security:
+        - csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Logged in. Sets bp_s_at, bp_s_rt and bp_csrf cookies.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            Set-Cookie:
+              description: bp_s_at, bp_s_rt (and bp_csrf) cookies.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffSessionResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/InvalidCredentials"
+        "403":
+          $ref: "#/components/responses/NoPanelAccess"
+        "423":
+          $ref: "#/components/responses/Locked"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-access: pub
+  /staff/auth/csrf:
+    get:
+      summary: Issue the bp_csrf cookie for pages that run before sign-in
+      operationId: staffCsrfCookie
+      tags:
+        - staff-auth
+      responses:
+        "204":
+          description: Sets the bp_csrf cookie. No body.
+          headers:
+            Set-Cookie:
+              description: bp_csrf cookie (readable by JS, SameSite=Strict).
+              schema:
+                type: string
+      x-access: pub
+  /staff/auth/magic-link:
+    post:
+      summary: Email a one-time sign-in link to a staff member
+      description: |
+        Always answers 202 for a well-formed request, whether or not the email belongs
+        to an account, so the response reveals nothing about accounts. The link is
+        sent only when the email belongs to an active staff member. It is valid for
+        15 minutes and works once. Requesting a new link invalidates earlier ones.
+        Limits: a second request for the same email within 30 seconds is refused, and 10 requests per IP in 15 minutes are allowed (429).
+      operationId: staffMagicLinkRequest
+      tags:
+        - staff-auth
+      security:
+        - csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MagicLinkRequest"
+      responses:
+        "202":
+          description: Request accepted. No body.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          description: Missing or mismatched CSRF header.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-access: pub
+  /staff/auth/magic-link/verify:
+    post:
+      summary: Exchange a sign-in link for a session
+      description: |
+        POST, not GET, so email link scanners that open URLs do not spend the link.
+        The token travels in the body and never in the URL. A valid link sets
+        bp_s_at and bp_s_rt, and bp_dev when the link asked to remember the device.
+        The response body matches GET /staff/auth/me.
+      operationId: staffMagicLinkVerify
+      tags:
+        - staff-auth
+      security:
+        - csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MagicLinkVerify"
+      responses:
+        "200":
+          description: Signed in. Sets session cookies.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            Set-Cookie:
+              description: bp_s_at, bp_s_rt, bp_csrf and (when remembered) __Secure-bp_dev.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                description: Same body as GET /staff/auth/me.
+        "400":
+          description: Unknown or malformed token (code invalid_link). Wrong code (code invalid_code), with attempts_left inside the error object. Malformed body (validation_error).
+        "403":
+          $ref: "#/components/responses/NoPanelAccess"
+        "410":
+          description: Link or code expired, used, or locked after five wrong codes (code link_expired).
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-access: pub
+  /staff/auth/password/forgot:
+    post:
+      summary: Email a staff password reset link
+      description: |
+        Always answers 202 for a well-formed request, whether or not the email belongs
+        to an active staff member, so the response reveals nothing about accounts. The
+        link is sent only to an active staff member. It is valid for 30 minutes and works
+        once. Requesting a new link invalidates earlier unused links. Limits: 3 requests
+        per email per hour, and 10 requests per IP in 15 minutes (429). Sets no cookie.
+      operationId: staffPasswordForgot
+      tags:
+        - staff-auth
+      security:
+        - csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordForgot"
+      responses:
+        "202":
+          description: Request accepted. No body.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          description: Missing or mismatched CSRF header.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-access: pub
+  /staff/auth/password/reset:
+    post:
+      summary: Set a new staff password with a reset link
+      description: |
+        Checks the password rules, then in one transaction: locks the link, checks it is
+        open and the staff membership is still active, sets the new Argon2id hash, marks
+        the link used, revokes every session and refresh token of the person, and
+        invalidates their other reset links and magic links. Writes a password.reset
+        audit event and emails a notice. Does not sign the person in. Sets no cookie.
+        Rules: at least 10 and at most 128 characters, not the email, not a common
+        password. A weak password does not spend the link. Limit: 20 attempts per IP in
+        15 minutes (429).
+      operationId: staffPasswordReset
+      tags:
+        - staff-auth
+      security:
+        - csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordReset"
+      responses:
+        "204":
+          description: Password changed. No body and no Set-Cookie.
+        "400":
+          description: The link is not valid (invalid_link), or the body is malformed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: The staff membership is no longer active (no_panel_access).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "410":
+          description: The link was used, expired, or replaced by a newer one (link_expired).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: The new password breaks the rules (weak_password). Lists the reasons.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WeakPasswordError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-access: pub
+  /staff/auth/pin:
+    post:
+      summary: Unlock a shared device with a staff PIN
+      operationId: staffPinLogin
+      tags:
+        - staff-auth
+      security:
+        - csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PinRequest"
+      responses:
+        "200":
+          description: PIN accepted. Sets bp_s_at and bp_s_rt cookies.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffSessionResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/WrongPin"
+        "403":
+          $ref: "#/components/responses/CsrfError"
+        "423":
+          $ref: "#/components/responses/Locked"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-access: pub
+  /staff/auth/switch:
+    post:
+      summary: Switch the active staff member on a shared device
+      operationId: staffSwitch
+      tags:
+        - staff-auth
+      security:
+        - staffAccessCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PinRequest"
+      responses:
+        "200":
+          description: Switched. Rotates bp_s_at and bp_s_rt cookies.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffSessionResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/SessionExpired"
+        "403":
+          $ref: "#/components/responses/CsrfError"
+        "423":
+          $ref: "#/components/responses/Locked"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-access: pub
+  /staff/auth/me:
+    get:
+      summary: Return the current staff session
+      operationId: staffMe
+      tags:
+        - staff-auth
+      security:
+        - staffAccessCookie: []
+      responses:
+        "200":
+          description: Current staff member. role is the key (owner | floor | kitchen), role_name the display name, display_name the person, permissions every granted key. has_pin says whether a PIN is set, so the client knows when to ask for one.
+          headers:
+            Cache-Control:
+              description: Always no-store for this response.
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffSessionResponse"
+        "401":
+          $ref: "#/components/responses/SessionExpired"
+        "403":
+          $ref: "#/components/responses/NoPanelAccess"
+      x-access: auth
+  /staff/auth/refresh:
+    post:
+      summary: Rotate the refresh token and issue a new access token
+      operationId: staffRefresh
+      tags:
+        - staff-auth
+      security:
+        - staffRefreshCookie: []
+          csrfHeader: []
+      responses:
+        "204":
+          description: Rotated. Sets new bp_s_at and bp_s_rt cookies. No body, the client reads the session with GET /staff/auth/me.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        "401":
+          $ref: "#/components/responses/RefreshReuse"
+        "403":
+          $ref: "#/components/responses/CsrfError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-access: auth
+  /staff/auth/logout:
+    post:
+      summary: Log out the current session, or every session of the staff member
+      operationId: staffLogout
+      tags:
+        - staff-auth
+      security:
+        - staffAccessCookie: []
+          csrfHeader: []
+      parameters:
+        - name: all
+          in: query
+          required: false
+          description: When true, revoke every session and refresh token of the staff member.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "204":
+          description: Logged out. Clears bp_s_at, bp_s_rt and bp_csrf cookies.
+        "401":
+          $ref: "#/components/responses/SessionExpired"
+        "403":
+          $ref: "#/components/responses/CsrfError"
+      x-access: auth
+  /staff/me/pin:
+    put:
+      summary: Set my own PIN (forgot PIN)
+      description: |
+        The person sets their own new four-digit PIN. The session must be a full sign-in
+        (password, Google or magic link). A PIN session gets 403 pin_session_not_allowed.
+        The PIN must not be a repeated or sequential run, a common pattern, or the current
+        PIN. It is stored as an argon2id hash. In one transaction it clears the staff lock
+        and the lock of the current remembered device (from bp_dev, when it belongs to this
+        person), and writes a pin.self_reset audit event. Limit: 5 calls per person per
+        hour (429). Answers 204 with no body and no Set-Cookie.
+      operationId: staffSelfPinSet
+      tags:
+        - staff-auth
+      security:
+        - staffAccessCookie: []
+        - csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SelfPinRequest"
+      responses:
+        "204":
+          description: PIN set. No body.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          description: |
+            csrf (missing or mismatched CSRF header, or a bad Origin), or
+            pin_session_not_allowed (the session was opened with the PIN).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: The PIN breaks the rules (weak_pin). Lists the reasons.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WeakPinError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-access: auth
+  /auth/register:
+    post:
+      summary: Create customer account
+      operationId: postAuthRegister
+      tags:
+        - identity
+      x-access: pub
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+  /auth/login:
+    post:
+      summary: Customer sign-in with email + password
+      operationId: postAuthLogin
+      tags:
+        - identity
+      x-access: pub
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+  /auth/google:
+    post:
+      summary: Exchange Google OAuth code for a session (customer or staff)
+      operationId: postAuthGoogle
+      tags:
+        - identity
+      x-access: auth
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /auth/refresh:
+    post:
+      summary: Rotate refresh token (reuse revokes the family)
+      operationId: postAuthRefresh
+      tags:
+        - identity
+      x-access: auth
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /auth/logout:
+    post:
+      summary: End current session
+      operationId: postAuthLogout
+      tags:
+        - identity
+      x-access: auth
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /auth/password/forgot:
+    post:
+      summary: Send reset link
+      operationId: postAuthPasswordForgot
+      tags:
+        - identity
+      x-access: pub
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+  /auth/password/reset:
+    post:
+      summary: Set a new password with token
+      operationId: postAuthPasswordReset
+      tags:
+        - identity
+      x-access: pub
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+  /me:
+    get:
+      summary: Current customer profile (customer PWA)
+      operationId: getMe
+      tags:
+        - identity
+      x-access: auth
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    patch:
+      summary: Update name, phone, email
+      operationId: patchMe
+      tags:
+        - identity
+      x-access: auth
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    delete:
+      summary: Delete my account and data (GDPR erasure)
+      operationId: deleteMe
+      tags:
+        - identity
+      x-access: auth
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /me/sessions:
+    get:
+      summary: List my active sessions
+      operationId: getMeSessions
+      tags:
+        - identity
+      x-access: auth
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /me/sessions/{id}:
+    delete:
+      summary: Sign out another session
+      operationId: deleteMeSessionsById
+      tags:
+        - identity
+      x-access: auth
+      x-skeleton: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /staff/auth/device:
+    get:
+      summary: "Remembered device for the PIN screen: device name + remembered person (masked email); never the token · built, used by panel"
+      operationId: getStaffAuthDevice
+      tags:
+        - identity
+      x-access: auth
+      responses:
+        "200":
+          description: Remembered device. Also sets the bp_csrf cookie so the PIN unlock can pass the CSRF check. Never returns the device token.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "401":
+          description: The device was revoked (device_revoked). Clears the device cookie.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: No remembered device on this browser (device_not_remembered).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Forget this device (revokes it and clears __Secure-bp_dev) · built, used by panel
+      operationId: deleteStaffAuthDevice
+      tags:
+        - identity
+      x-access: auth
+      security:
+        - csrfHeader: []
+      responses:
+        "204":
+          description: Device forgotten and cookie cleared. Always 204, so a repeat call is harmless. Needs no sign-in.
+        "403":
+          $ref: "#/components/responses/CsrfError"
+  /staff:
+    get:
+      summary: Team list with role, PIN state, last access
+      operationId: getStaff
+      tags:
+        - identity
+      x-access: admin:staff.manage
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      summary: Add a person (Añadir persona)
+      operationId: postStaff
+      tags:
+        - identity
+      x-access: admin:staff.manage
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /staff/{id}:
+    patch:
+      summary: Change role / activate / deactivate
+      operationId: patchStaffById
+      tags:
+        - identity
+      x-access: admin:staff.manage
+      x-skeleton: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      summary: Remove a person (revokes sessions)
+      operationId: deleteStaffById
+      tags:
+        - identity
+      x-access: admin:staff.manage
+      x-skeleton: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /staff/{id}/pin:
+    put:
+      summary: Set or reset a PIN (clears lockout)
+      operationId: putStaffByIdPin
+      tags:
+        - identity
+      x-access: admin:staff.manage
+      x-skeleton: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /roles:
+    get:
+      summary: Roles with permission matrix
+      operationId: getRoles
+      tags:
+        - identity
+      x-access: admin:staff.manage
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /roles/{id}/permissions:
+    put:
+      summary: Update what a role can do (owner-locked perms rejected)
+      operationId: putRolesByIdPermissions
+      tags:
+        - identity
+      x-access: admin:staff.manage
+      x-skeleton: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /devices:
+    get:
+      summary: Devices with connection state
+      operationId: getDevices
+      tags:
+        - identity
+      x-access: admin:devices.manage
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /devices/pairing-codes:
+    post:
+      summary: Create a 6-digit pairing code (10 min)
+      operationId: postDevicesPairingCodes
+      tags:
+        - identity
+      x-access: admin:devices.manage
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /devices/pair:
+    post:
+      summary: Device redeems pairing code → __Secure-bp_dev cookie (never in the body)
+      operationId: postDevicesPair
+      tags:
+        - identity
+      x-access: pub
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+  /devices/heartbeat:
+    post:
+      summary: Keep-alive; returns config and pending commands
+      operationId: postDevicesHeartbeat
+      tags:
+        - identity
+      x-access: auth
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /devices/{id}:
+    delete:
+      summary: Disconnect a device (revokes its token, sessions and refresh tokens)
+      operationId: deleteDevicesById
+      tags:
+        - identity
+      x-access: admin:devices.manage
+      x-skeleton: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /me/mfa/totp:
+    post:
+      summary: Enrol TOTP authenticator
+      operationId: postMeMfaTotp
+      tags:
+        - identity
+      x-access: auth
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /me/passkeys:
+    post:
+      summary: Register a passkey (WebAuthn)
+      operationId: postMePasskeys
+      tags:
+        - identity
+      x-access: auth
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /auth/passkey:
+    post:
+      summary: Sign in with a passkey
+      operationId: postAuthPasskey
+      tags:
+        - identity
+      x-access: auth
+      x-skeleton: true
+      responses:
+        "200":
+          description: OK. Body not specified yet.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+components:
+  securitySchemes:
+    staffAccessCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-bp_s_at
+      description: Access token cookie. Name is __Host-bp_s_at in production and bp_s_at in development.
+    staffRefreshCookie:
+      type: apiKey
+      in: cookie
+      name: bp_s_rt
+      description: Refresh token cookie, scoped to Path=/api/v1/staff/auth.
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Must equal the bp_csrf cookie value on every mutating request.
+  schemas:
+    Error:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              pattern: ^[a-z][a-z0-9_]*$
+              description: Lowercase snake_case error code.
+            message:
+              type: string
+            details:
+              type: object
+              additionalProperties: true
+    Money:
+      type: integer
+      minimum: 0
+      description: Amount in euro cents (integer, never decimals).
+    CursorPage:
+      type: object
+      required:
+        - items
+        - next_cursor
+      properties:
+        items:
+          type: array
+          items: {}
+        next_cursor:
+          type:
+            - string
+            - "null"
+          description: Pass as ?cursor= to get the next page. null on the last page.
+    MagicLinkRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 190
+        remember_device:
+          type: boolean
+          description: When true, the verified session also sets the remembered device cookie.
+    MagicLinkVerify:
+      description: Send either the link token, or the email and the six-digit code.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required:
+            - token
+          properties:
+            token:
+              type: string
+              minLength: 1
+              maxLength: 200
+              description: The raw token from the email fragment. Sent in the body, never in the URL.
+        - type: object
+          additionalProperties: false
+          required:
+            - email
+            - code
+          properties:
+            email:
+              type: string
+              format: email
+              maxLength: 190
+            code:
+              type: string
+              maxLength: 12
+              description: The six-digit code. Spaces are ignored.
+    PasswordForgot:
+      type: object
+      required:
+        - email
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 190
+    PasswordReset:
+      type: object
+      required:
+        - token
+        - new_password
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The raw token from the reset link.
+        new_password:
+          type: string
+          minLength: 1
+          maxLength: 1024
+    WeakPasswordError:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+            - reasons
+          properties:
+            code:
+              type: string
+              const: weak_password
+            message:
+              type: string
+            reasons:
+              type: array
+              items:
+                type: string
+                enum:
+                  - too_short
+                  - too_long
+                  - same_as_email
+                  - too_common
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 1
+          maxLength: 1024
+        remember_device:
+          type: boolean
+          default: false
+          description: When true, the refresh cookie lasts STAFF_REMEMBERED_REFRESH_TTL_SECONDS.
+    PinRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - staff_id
+        - pin
+      properties:
+        staff_id:
+          type: string
+          format: uuid
+        pin:
+          type: string
+          pattern: ^[0-9]{4,8}$
+    SelfPinRequest:
+      type: object
+      required:
+        - new_pin
+      additionalProperties: false
+      properties:
+        new_pin:
+          type: string
+          maxLength: 64
+          description: Exactly four digits
+          sent as a string.: null
+    WeakPinError:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+            - reasons
+          properties:
+            code:
+              type: string
+              const: weak_pin
+            message:
+              type: string
+            reasons:
+              type: array
+              items:
+                type: string
+                enum:
+                  - not_four_digits
+                  - repeated
+                  - sequential
+                  - common
+                  - same_as_current
+    StaffSessionResponse:
+      type: object
+      required:
+        - staff_id
+        - display_name
+        - role
+        - permissions
+        - expires_at
+      properties:
+        has_pin:
+          type: boolean
+          description: True when this person has a PIN set.
+        staff_id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+        role:
+          type: string
+        permissions:
+          type: array
+          items:
+            type: string
+        expires_at:
+          type: string
+          format: date-time
+          description: Access token expiry in UTC.
+    ErrorEnvelope:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              enum:
+                - invalid_credentials
+                - no_panel_access
+                - session_expired
+                - wrong_pin
+                - locked
+                - csrf
+                - validation_error
+                - rate_limited
+                - refresh_reuse
+            message:
+              type: string
+    WrongPinError:
+      allOf:
+        - $ref: "#/components/schemas/ErrorEnvelope"
+        - type: object
+          required:
+            - error
+          properties:
+            error:
+              type: object
+              required:
+                - attempts_left
+              properties:
+                attempts_left:
+                  type: integer
+                  minimum: 0
+    LockedError:
+      allOf:
+        - $ref: "#/components/schemas/ErrorEnvelope"
+        - type: object
+          required:
+            - error
+          properties:
+            error:
+              type: object
+              required:
+                - locked_until
+              properties:
+                locked_until:
+                  type: string
+                  format: date-time
+  responses:
+    Unauthorized:
+      description: No valid session.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: Signed in but not allowed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ValidationError:
+      description: Request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: validation_error
+              message: pin must be 4 to 8 digits
+    InvalidCredentials:
+      description: Email or password is wrong.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: invalid_credentials
+              message: Invalid email or password
+    NoPanelAccess:
+      description: The staff member's role does not grant panel access.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: no_panel_access
+              message: Role has no panel access
+    SessionExpired:
+      description: Access token is missing, expired or its session was revoked.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: session_expired
+              message: Session expired
+    WrongPin:
+      description: PIN is wrong. attempts_left shows remaining tries before lockout.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/WrongPinError"
+          example:
+            error:
+              code: wrong_pin
+              message: Wrong PIN
+              attempts_left: 2
+    Locked:
+      description: Too many failed attempts. The account or PIN is locked until locked_until.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/LockedError"
+          example:
+            error:
+              code: locked
+              message: Account locked
+              locked_until: 2026-11-07T17:10:00.000Z
+    CsrfError:
+      description: CSRF header is missing or does not match the bp_csrf cookie, or the Origin is not allowed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: csrf
+              message: CSRF token mismatch
+    RateLimited:
+      description: Too many requests. Retry after the Retry-After delay.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: rate_limited
+              message: Too many requests
+    RefreshReuse:
+      description: The refresh token was already used or revoked. The whole token family is revoked and the user must log in again.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: refresh_reuse
+              message: Refresh token reuse detected
+tags:
+  - name: identity

@@ -351,8 +351,8 @@ describe('me edge cases (integration)', () => {
       const res = await request(makeApp())
         .get(ME)
         .set('Cookie', cookieHeader({ bp_s_at: access }));
-      expect(res.status).toBe(401);
-      expect((res.body as { error: { code: string } }).error.code).toBe('session_expired');
+      expect(res.status).toBe(403);
+      expect((res.body as { error: { code: string } }).error.code).toBe('no_panel_access');
     } finally {
       await pool.query(`UPDATE identity_users SET deleted_at = NULL WHERE email = ?`, [
         'encargado@example.com',
