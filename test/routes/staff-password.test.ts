@@ -3,6 +3,8 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PasswordResetService, ResetResult } from '../../src/auth/password-reset.service.js';
 import { createStaffPasswordRouter } from '../../src/routes/staff-password.js';
+import { createAuthLimits } from '../../src/middleware/auth-limits.js';
+import { createMemoryStore } from '../../src/middleware/rate-limit.js';
 import { errorHandler } from '../../src/middleware/error-handler.js';
 
 // The router with a scripted service: every outcome maps to its status, and an
@@ -21,7 +23,14 @@ const service = { forgot, reset } as unknown as PasswordResetService;
 function makeApp(cookiePrefix?: '' | '__Host-'): express.Express {
   const app = express();
   app.use(express.json());
-  app.use(createStaffPasswordRouter({ service, csrfAllowedOrigins: [ORIGIN], cookiePrefix }));
+  app.use(
+    createStaffPasswordRouter({
+      limits: createAuthLimits(createMemoryStore(), 'bp_dev'),
+      service,
+      csrfAllowedOrigins: [ORIGIN],
+      cookiePrefix,
+    }),
+  );
   app.use(errorHandler);
   return app;
 }

@@ -1,39 +1,122 @@
-import rateLimit from 'express-rate-limit';
+import { createHash } from 'node:crypto';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import type { Redis } from 'ioredis';
 
-export interface IpLimiterOptions {
-  /** Length of the window in milliseconds. */
-  windowMs: number;
-  /** Requests allowed per IP in one window. */
+export interface RateLimitHit {
+  count: number;
+  /** Milliseconds until the window of this key ends. */
+  resetMs: number;
+}
+
+/** Counts hits per key in a fixed window. */
+export interface RateLimitStore {
+  hit(key: string, windowMs: number): Promise<RateLimitHit>;
+  /** Takes one hit back, for a request that ended well under a failures-only rule. */
+  undo(key: string): Promise<void>;
+}
+
+export interface RateLimitRule {
+  /** Prefix of the stored key, such as magic-link-email. */
+  name: string;
   limit: number;
-  /** Message returned with the rate_limited code. Says nothing about accounts. */
-  message: string;
-  /** Count only failed answers (4xx and 5xx), so a shared venue IP is not locked by successes. */
+  windowMs: number;
+  /** The value to count by. Answers undefined to skip the rule for this request. */
+  key: (req: Request) => string | undefined;
+  /** Counts only requests answered with 400 or above, so a shared venue IP is not locked by successes. */
   failuresOnly?: boolean;
 }
 
-/**
- * A per-IP limiter for an auth route. The 429 carries code rate_limited and a Retry-After
- * header in seconds. Each call creates its own store, so each app instance and each test
- * keeps separate counters. The store is in memory: with more than one API instance, use a
- * shared store (Valkey) before relying on this limit across instances.
- */
-export function createIpLimiter(options: IpLimiterOptions): ReturnType<typeof rateLimit> {
-  return rateLimit({
-    windowMs: options.windowMs,
-    limit: options.limit,
-    standardHeaders: 'draft-7',
-    legacyHeaders: false,
-    skipSuccessfulRequests: options.failuresOnly === true,
-    message: { error: { code: 'rate_limited', message: options.message } },
+const RATE_LIMITED = {
+  error: { code: 'rate_limited', message: 'Too many requests. Try again later.' },
+};
+
+export function hashKey(value: string): string {
+  return createHash('sha256').update(value).digest('base64url');
+}
+
+export const byIp = (req: Request): string | undefined => req.ip;
+
+/** Counts by a string field of the JSON body, lower-cased and trimmed, such as the email. */
+export function byBodyField(field: string): (req: Request) => string | undefined {
+  return (req) => {
+    const value: unknown = (req.body as Record<string, unknown> | undefined)?.[field];
+    return typeof value === 'string' ? value.trim().toLowerCase() : undefined;
+  };
+}
+
+/** In-process store for unit tests and a single instance. */
+export function createMemoryStore(now: () => number = Date.now): RateLimitStore {
+  const windows = new Map<string, { count: number; endsAt: number }>();
+  return {
+    hit(key, windowMs) {
+      const time = now();
+      let entry = windows.get(key);
+      if (entry === undefined || entry.endsAt <= time) {
+        entry = { count: 0, endsAt: time + windowMs };
+        windows.set(key, entry);
+      }
+      entry.count += 1;
+      return Promise.resolve({ count: entry.count, resetMs: entry.endsAt - time });
+    },
+    undo(key) {
+      const entry = windows.get(key);
+      if (entry !== undefined) entry.count -= 1;
+      return Promise.resolve();
+    },
+  };
+}
+
+/** Valkey store shared by every instance: INCR, then a PEXPIRE set only on the first hit. */
+export function createValkeyStore(client: Redis, prefix = 'rl:'): RateLimitStore {
+  return {
+    async hit(key, windowMs) {
+      const fullKey = prefix + key;
+      const results = await client
+        .multi()
+        .incr(fullKey)
+        .pexpire(fullKey, windowMs, 'NX')
+        .pttl(fullKey)
+        .exec();
+      const count = Number(results?.[0]?.[1]);
+      const ttl = Number(results?.[2]?.[1]);
+      return { count, resetMs: ttl > 0 ? ttl : windowMs };
+    },
+    async undo(key) {
+      await client.decr(prefix + key);
+    },
+  };
+}
+
+function undoOnSuccess(store: RateLimitStore, key: string, res: Response): void {
+  res.on('finish', () => {
+    if (res.statusCode < 400) store.undo(key).catch(() => undefined);
   });
 }
 
-/** 10 login attempts per minute per IP. Failed requests only. */
-export function createLoginLimiter(): ReturnType<typeof rateLimit> {
-  return createIpLimiter({
-    windowMs: 60 * 1000,
-    limit: 10,
-    failuresOnly: true,
-    message: 'Too many login attempts. Try again in a minute.',
-  });
+/**
+ * Counts each request against every rule and answers 429 rate_limited with Retry-After
+ * when any rule is over its limit. Keys are hashed, so no IP or email reaches the store.
+ */
+export function rateLimit(store: RateLimitStore, rules: RateLimitRule[]): RequestHandler {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      let waitMs = 0;
+      for (const rule of rules) {
+        const value = rule.key(req);
+        if (value === undefined) continue;
+        const key = `${rule.name}:${hashKey(value)}`;
+        const hit = await store.hit(key, rule.windowMs);
+        if (hit.count > rule.limit) waitMs = Math.max(waitMs, hit.resetMs);
+        if (rule.failuresOnly === true) undoOnSuccess(store, key, res);
+      }
+      if (waitMs === 0) {
+        next();
+        return;
+      }
+      res.setHeader('Retry-After', String(Math.ceil(waitMs / 1000)));
+      res.status(429).json(RATE_LIMITED);
+    } catch (error) {
+      next(error);
+    }
+  };
 }

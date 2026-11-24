@@ -9,8 +9,10 @@ import {
 } from '../auth/dto/password-reset.dto.js';
 import type { PasswordResetService } from '../auth/password-reset.service.js';
 import { pickLocale } from '../mail/templates/layout.js';
+import type { AuthLimits } from '../middleware/auth-limits.js';
 
 export interface StaffPasswordRouterDeps {
+  limits: AuthLimits;
   service: PasswordResetService;
   csrfAllowedOrigins: ReadonlyArray<string>;
   /** Prefix of the bp_csrf cookie: '' or '__Host-'. */
@@ -35,6 +37,7 @@ export function createStaffPasswordRouter(deps: StaffPasswordRouterDeps): Router
   router.post(
     '/api/v1/staff/auth/password/forgot',
     csrf,
+    deps.limits.forgot,
     requestContext(),
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
@@ -71,6 +74,7 @@ export function createStaffPasswordRouter(deps: StaffPasswordRouterDeps): Router
   router.post(
     '/api/v1/staff/auth/password/reset',
     csrf,
+    deps.limits.reset,
     requestContext(),
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {

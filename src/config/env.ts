@@ -102,6 +102,7 @@ const envSchema = z
       .default('info'),
     CORS_ORIGINS: commaList,
     TRUST_PROXY: trustProxy,
+    VALKEY_URL: z.url().optional(),
     DB_HOST: z.string().min(1),
     DB_PORT: z.coerce.number().int().min(1).max(65535).default(3306),
     DB_NAME: z.string().min(1),

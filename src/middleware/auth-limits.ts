@@ -1,0 +1,60 @@
+import type { Request, RequestHandler } from 'express';
+import { parseCookies } from './cookies.js';
+import { byBodyField, byIp, rateLimit, type RateLimitStore } from './rate-limit.js';
+
+const MINUTE_MS = 60 * 1000;
+const FIFTEEN_MINUTES_MS = 15 * MINUTE_MS;
+const HOUR_MS = 60 * MINUTE_MS;
+
+export interface AuthLimits {
+  login: RequestHandler;
+  magicLink: RequestHandler;
+  magicLinkVerify: RequestHandler;
+  forgot: RequestHandler;
+  reset: RequestHandler;
+  pin: RequestHandler;
+  refresh: RequestHandler;
+}
+
+/**
+ * The limits of every unauthenticated staff auth route, counted in a store shared by all
+ * API instances. Login and PIN count failed answers only, so a busy venue IP is not locked
+ * by correct sign-ins.
+ */
+export function createAuthLimits(store: RateLimitStore, deviceCookieName: string): AuthLimits {
+  const email = byBodyField('email');
+  const byDevice = (req: Request): string | undefined =>
+    parseCookies(req.headers.cookie).get(deviceCookieName);
+  return {
+    login: rateLimit(store, [
+      { name: 'login-ip', limit: 10, windowMs: MINUTE_MS, key: byIp, failuresOnly: true },
+    ]),
+    magicLink: rateLimit(store, [
+      { name: 'magic-link-ip', limit: 10, windowMs: FIFTEEN_MINUTES_MS, key: byIp },
+      { name: 'magic-link-email', limit: 3, windowMs: FIFTEEN_MINUTES_MS, key: email },
+    ]),
+    magicLinkVerify: rateLimit(store, [
+      { name: 'verify-ip', limit: 20, windowMs: FIFTEEN_MINUTES_MS, key: byIp },
+    ]),
+    forgot: rateLimit(store, [
+      { name: 'forgot-ip', limit: 10, windowMs: FIFTEEN_MINUTES_MS, key: byIp },
+      { name: 'forgot-email', limit: 3, windowMs: HOUR_MS, key: email },
+    ]),
+    reset: rateLimit(store, [
+      { name: 'reset-ip', limit: 20, windowMs: FIFTEEN_MINUTES_MS, key: byIp },
+    ]),
+    pin: rateLimit(store, [
+      {
+        name: 'pin-device',
+        limit: 5,
+        windowMs: FIFTEEN_MINUTES_MS,
+        key: byDevice,
+        failuresOnly: true,
+      },
+      { name: 'pin-ip', limit: 20, windowMs: FIFTEEN_MINUTES_MS, key: byIp, failuresOnly: true },
+    ]),
+    refresh: rateLimit(store, [
+      { name: 'refresh-ip', limit: 60, windowMs: FIFTEEN_MINUTES_MS, key: byIp },
+    ]),
+  };
+}

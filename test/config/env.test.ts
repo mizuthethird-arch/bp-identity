@@ -359,3 +359,19 @@ describe('parseEnv', () => {
     });
   });
 });
+
+describe('T037 VALKEY_URL', () => {
+  it('is optional, so a single instance keeps its limits in memory', () => {
+    expect(parseEnv(validSource).VALKEY_URL).toBeUndefined();
+  });
+
+  it('reads a redis URL', () => {
+    expect(parseEnv({ ...validSource, VALKEY_URL: 'redis://valkey:6379' }).VALKEY_URL).toBe(
+      'redis://valkey:6379',
+    );
+  });
+
+  it('rejects a value that is not a URL', () => {
+    expect(() => parseEnv({ ...validSource, VALKEY_URL: 'valkey' })).toThrow();
+  });
+});
