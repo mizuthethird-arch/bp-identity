@@ -9,6 +9,7 @@ import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
 import { runMigrations } from '../../src/db/migrate.js';
 import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
+import { loginCsrf } from '../helpers/login-csrf.js';
 
 // Remembered-device flow against a real MySQL: login with remember_device, then
 // GET /api/v1/staff/auth/device. No mocks for repositories, services or cookies.
@@ -73,15 +74,11 @@ function errorCode(body: unknown): string | undefined {
 async function loginRemembered(
   existingDevice?: string,
 ): Promise<{ res: request.Response; token: string; lines: string[] }> {
-  const req = request(makeApp()).post(LOGIN).send({
-    email: EMAIL,
-    password: PASSWORD,
-    remember_device: true,
-  });
-  if (existingDevice !== undefined) {
-    req.set('Cookie', `${DEVICE_COOKIE}=${existingDevice}`);
-  }
-  const res = await req;
+  const deviceCookies = existingDevice === undefined ? [] : [`${DEVICE_COOKIE}=${existingDevice}`];
+  const res = await request(makeApp())
+    .post(LOGIN)
+    .use(loginCsrf(...deviceCookies))
+    .send({ email: EMAIL, password: PASSWORD, remember_device: true });
   const lines = setCookies(res);
   return { res, token: cookieValue(lines, DEVICE_COOKIE) ?? '', lines };
 }
@@ -128,6 +125,7 @@ describe('login with remember_device', () => {
   it('sets no device cookie when remember_device is false', async () => {
     const res = await request(makeApp())
       .post(LOGIN)
+      .use(loginCsrf())
       .send({ email: EMAIL, password: PASSWORD, remember_device: false });
     expect(res.status).toBe(200);
     expect(deviceLine(setCookies(res))).toBeUndefined();

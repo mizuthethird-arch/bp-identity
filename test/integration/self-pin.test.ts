@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
+import { loginCsrf } from '../helpers/login-csrf.js';
 import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 import argon2 from 'argon2';
@@ -142,6 +143,7 @@ async function csrfToken(): Promise<string> {
 async function passwordSession(): Promise<{ access: string; device: string }> {
   const res = await request(makeApp())
     .post(LOGIN)
+    .use(loginCsrf())
     .set('Origin', ORIGIN)
     .send({ email: OWNER, password: PASSWORD, remember_device: true });
   expect(res.status).toBe(200);

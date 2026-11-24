@@ -10,6 +10,7 @@ import { createPool, type DbPool } from '../../src/db/pool.js';
 import { runMigrations } from '../../src/db/migrate.js';
 import type { Mailer, MailMessage } from '../../src/mail/mailer.js';
 import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
+import { loginCsrf } from '../helpers/login-csrf.js';
 
 // A magic-link sign-in must end in the same staff session as a password sign-in:
 // the same claims, the same /me body, and no cookies on any failed verify.
@@ -165,6 +166,7 @@ async function verifyWithCode(email: string, code: string): Promise<request.Resp
 async function passwordLogin(email: string): Promise<request.Response> {
   const res = await request(makeApp())
     .post(LOGIN)
+    .use(loginCsrf())
     .set('Origin', ORIGIN)
     .send({ email, password: PASSWORD });
   return res;

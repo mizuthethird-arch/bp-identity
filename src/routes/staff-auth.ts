@@ -210,6 +210,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
   // ── POST /api/v1/staff/auth/login ─────────────────────────────────────────
   router.post(
     '/api/v1/staff/auth/login',
+    csrf,
     deps.limits.login,
     requestContext(),
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {

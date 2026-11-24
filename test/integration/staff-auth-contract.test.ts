@@ -12,6 +12,7 @@ import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
 import { runMigrations } from '../../src/db/migrate.js';
 import { createPinService } from '../../src/auth/pin.service.js';
+import { loginCsrf } from '../helpers/login-csrf.js';
 import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
 
 // Every staff-auth response is checked against test/contract/identity.yaml, a copy of
@@ -130,6 +131,7 @@ function expectMatchesSpec(
 async function login(email = EMAIL, extra: object = {}): Promise<request.Response> {
   return request(makeApp())
     .post(`${API}/staff/auth/login`)
+    .use(loginCsrf())
     .send({ email, password: PASSWORD, ...extra });
 }
 
@@ -139,12 +141,16 @@ describe('staff auth responses match @barpraza/contracts identity.yaml', () => {
     expect(ok.status).toBe(200);
     expectMatchesSpec('/staff/auth/login', 'post', ok);
 
-    const malformed = await request(makeApp()).post(`${API}/staff/auth/login`).send({ email: 1 });
+    const malformed = await request(makeApp())
+      .post(`${API}/staff/auth/login`)
+      .use(loginCsrf())
+      .send({ email: 1 });
     expect(malformed.status).toBe(400);
     expectMatchesSpec('/staff/auth/login', 'post', malformed);
 
     const wrong = await request(makeApp())
       .post(`${API}/staff/auth/login`)
+      .use(loginCsrf())
       .send({ email: EMAIL, password: 'WrongPass!99' });
     expect(wrong.status).toBe(401);
     expectMatchesSpec('/staff/auth/login', 'post', wrong);

@@ -9,6 +9,7 @@ import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
 import { runMigrations } from '../../src/db/migrate.js';
 import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
+import { loginCsrf } from '../helpers/login-csrf.js';
 
 // "Forget this device" against a real MySQL: the device is revoked, its sessions
 // end, and the cookie is cleared. No mocks.
@@ -74,6 +75,7 @@ function sha256(value: string): Buffer {
 async function rememberDevice(): Promise<string> {
   const res = await request(makeApp())
     .post(LOGIN)
+    .use(loginCsrf())
     .send({ email: EMAIL, password: PASSWORD, remember_device: true });
   const token = cookieValue(setCookies(res), DEVICE_COOKIE);
   if (token === undefined) throw new Error('login did not set the device cookie');

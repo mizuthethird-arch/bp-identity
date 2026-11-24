@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
+import { loginCsrf } from '../helpers/login-csrf.js';
 import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 import argon2 from 'argon2';
@@ -113,6 +114,7 @@ function cookieValue(lines: string[], name: string): string | undefined {
 async function accessFor(email: string): Promise<string> {
   const res = await request(makeApp())
     .post(LOGIN)
+    .use(loginCsrf())
     .set('Origin', ORIGIN)
     .send({ email, password: PASSWORD });
   expect(res.status).toBe(200);

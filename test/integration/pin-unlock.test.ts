@@ -10,6 +10,7 @@ import { createPool, type DbPool } from '../../src/db/pool.js';
 import { runMigrations } from '../../src/db/migrate.js';
 import { createPinService } from '../../src/auth/pin.service.js';
 import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
+import { loginCsrf } from '../helpers/login-csrf.js';
 
 // PIN unlock of a remembered device against a real MySQL.
 
@@ -94,6 +95,7 @@ function sha256(value: string): Buffer {
 async function rememberDevice(): Promise<string> {
   const res = await request(makeApp())
     .post(LOGIN)
+    .use(loginCsrf())
     .send({ email: EMAIL, password: PASSWORD, remember_device: true });
   const token = cookieValue(setCookies(res), DEVICE_COOKIE);
   if (token === undefined) throw new Error('login did not set the device cookie');
@@ -229,8 +231,7 @@ describe('POST /api/v1/staff/auth/pin', () => {
 
     const login = await request(makeApp())
       .post(LOGIN)
-      .set('Origin', ORIGIN)
-      .set('Cookie', `${DEVICE_COOKIE}=${token}`)
+      .use(loginCsrf(`${DEVICE_COOKIE}=${token}`))
       .send({ email: EMAIL, password: PASSWORD, remember_device: true });
     expect(login.status).toBe(200);
     const newToken = cookieValue(setCookies(login), DEVICE_COOKIE) ?? '';

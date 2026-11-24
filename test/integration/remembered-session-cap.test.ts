@@ -9,6 +9,7 @@ import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
 import { runMigrations } from '../../src/db/migrate.js';
 import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
+import { loginCsrf } from '../helpers/login-csrf.js';
 
 // A session opened by remember-device login has a fixed lifetime. Refresh must not
 // slide it past that cap. Ordinary sessions still slide. Real MySQL, no mocks.
@@ -76,6 +77,7 @@ interface Cookies {
 async function login(remember: boolean): Promise<Cookies> {
   const res = await request(makeApp())
     .post(LOGIN)
+    .use(loginCsrf())
     .set('Origin', ORIGIN)
     .send({ email: EMAIL, password: PASSWORD, remember_device: remember });
   const lines = setCookies(res);

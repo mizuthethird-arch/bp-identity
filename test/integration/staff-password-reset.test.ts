@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
+import { loginCsrf } from '../helpers/login-csrf.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 import argon2 from 'argon2';
@@ -162,7 +163,11 @@ async function resetWith(token: unknown, newPassword: string): Promise<request.R
 }
 
 async function login(email: string, password: string): Promise<request.Response> {
-  return request(makeApp()).post(LOGIN).set('Origin', ORIGIN).send({ email, password });
+  return request(makeApp())
+    .post(LOGIN)
+    .use(loginCsrf())
+    .set('Origin', ORIGIN)
+    .send({ email, password });
 }
 
 function tokenFromLatestEmail(): string {
