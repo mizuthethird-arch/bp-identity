@@ -75,7 +75,7 @@ export function requestContext(): RequestHandler {
       userAgent: parseUserAgent(req.headers['user-agent']),
     };
     // Audit rows written anywhere in this request carry the request id and IP hash.
-    const id: unknown = req.id;
+    const { id } = req as unknown as { id?: unknown };
     runInRequestScope({ requestId: typeof id === 'string' ? id : null, ipHash }, () => {
       next();
     });

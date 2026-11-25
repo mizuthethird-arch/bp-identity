@@ -10,7 +10,7 @@ import { createApp } from '../../src/app.js';
 import { parseEnv } from '../../src/config/env.js';
 import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
-import { runMigrations } from '../../src/db/migrate.js';
+import { runMigrations } from '../helpers/migrate.js';
 import { createPinService } from '../../src/auth/pin.service.js';
 import { loginCsrf } from '../helpers/login-csrf.js';
 import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
@@ -59,8 +59,8 @@ beforeAll(async () => {
   await runMigrations(pool);
   await seedLoginFixtures(pool);
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT sm.id FROM identity_staff_members sm
-       JOIN identity_users u ON u.id = sm.user_id
+    `SELECT sm.id FROM staff_members sm
+       JOIN users u ON u.id = sm.user_id
       WHERE u.email = ? AND sm.is_active = 1`,
     [EMAIL],
   );
@@ -69,21 +69,21 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await pool.query('UPDATE identity_users SET deleted_at = NULL WHERE email = ?', [EMAIL]);
+  await pool.query('UPDATE users SET deleted_at = NULL WHERE email = ?', [EMAIL]);
   await pool.query(
-    'UPDATE identity_staff_pins SET failed_attempts = 0, locked_until = NULL WHERE staff_id = ?',
+    'UPDATE staff_pins SET failed_attempts = 0, locked_until = NULL WHERE staff_id = ?',
     [staffId],
   );
 });
 
 afterAll(async () => {
   await pool.query(
-    `DELETE FROM identity_device_tokens WHERE device_id IN
-    (SELECT id FROM identity_devices WHERE venue_id = ?)`,
+    `DELETE FROM device_tokens WHERE device_id IN
+    (SELECT id FROM devices WHERE venue_id = ?)`,
     [VENUE_ID],
   );
-  await pool.query('DELETE FROM identity_devices WHERE venue_id = ?', [VENUE_ID]);
-  await pool.query('DELETE FROM identity_staff_pins WHERE staff_id = ?', [staffId]);
+  await pool.query('DELETE FROM devices WHERE venue_id = ?', [VENUE_ID]);
+  await pool.query('DELETE FROM staff_pins WHERE staff_id = ?', [staffId]);
   await clearLoginFixtures(pool);
   await pool.end();
 });
@@ -175,7 +175,7 @@ describe('staff auth responses match @barpraza/contracts identity.yaml', () => {
 
   it('GET /staff/auth/me answers 403 no_panel_access when the account is gone', async () => {
     const access = cookieValue(cookies(await login()), 'bp_s_at');
-    await pool.query('UPDATE identity_users SET deleted_at = NOW(3) WHERE email = ?', [EMAIL]);
+    await pool.query('UPDATE users SET deleted_at = NOW(3) WHERE email = ?', [EMAIL]);
     const res = await request(makeApp())
       .get(`${API}/staff/auth/me`)
       .set('Cookie', `bp_s_at=${access}`);
@@ -186,7 +186,7 @@ describe('staff auth responses match @barpraza/contracts identity.yaml', () => {
 
   it('GET /staff/auth/me answers 403 no_panel_access when the staff member is deactivated', async () => {
     const access = cookieValue(cookies(await login()), 'bp_s_at');
-    await pool.query('UPDATE identity_staff_members SET is_active = 0 WHERE id = ?', [staffId]);
+    await pool.query('UPDATE staff_members SET is_active = 0 WHERE id = ?', [staffId]);
     try {
       const res = await request(makeApp())
         .get(`${API}/staff/auth/me`)
@@ -195,7 +195,7 @@ describe('staff auth responses match @barpraza/contracts identity.yaml', () => {
       expect(res.body).toHaveProperty('error.code', 'no_panel_access');
       expectMatchesSpec('/staff/auth/me', 'get', res);
     } finally {
-      await pool.query('UPDATE identity_staff_members SET is_active = 1 WHERE id = ?', [staffId]);
+      await pool.query('UPDATE staff_members SET is_active = 1 WHERE id = ?', [staffId]);
     }
   });
 

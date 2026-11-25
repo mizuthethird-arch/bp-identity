@@ -5,7 +5,7 @@ import type { PasswordResetService, ResetResult } from '../../src/auth/password-
 import { createStaffPasswordRouter } from '../../src/routes/staff-password.js';
 import { createAuthLimits } from '../../src/middleware/auth-limits.js';
 import { createMemoryStore } from '../../src/middleware/rate-limit.js';
-import { errorHandler } from '../../src/middleware/error-handler.js';
+import { errorHandler } from '@barpraza/service-kit';
 
 // The router with a scripted service: every outcome maps to its status, and an
 // unexpected failure reaches the error handler without leaking details.

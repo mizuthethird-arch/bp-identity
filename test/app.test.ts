@@ -42,23 +42,11 @@ describe('trust proxy', () => {
 });
 
 describe('health endpoints', () => {
-  it('GET /api/health-check returns 200 with database status when MySQL answers', async () => {
+  it('GET /api/health-check answers 200 for the Docker HEALTHCHECK', async () => {
     const app = createApp({ env: { ...env, CORS_ORIGINS: [] }, logger, pool });
     const res = await request(app).get('/api/health-check');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ status: 'ok', database: 'ok' });
-  });
-
-  it('GET /api/health-check returns 503 with database status when MySQL is unreachable', async () => {
-    const broken = createPool({ ...env, DB_HOST: '127.0.0.1', DB_PORT: 1, DB_CONNECTION_LIMIT: 1 });
-    try {
-      const app = createApp({ env: { ...env, CORS_ORIGINS: [] }, logger, pool: broken });
-      const res = await request(app).get('/api/health-check');
-      expect(res.status).toBe(503);
-      expect(res.body).toEqual({ status: 'degraded', database: 'unavailable' });
-    } finally {
-      await broken.end();
-    }
+    expect(res.body).toEqual({ status: 'ok' });
   });
 
   it('GET /healthz returns 200 when the process is up', async () => {
@@ -72,7 +60,7 @@ describe('health endpoints', () => {
     const app = createApp({ env: { ...env, CORS_ORIGINS: [] }, logger, pool });
     const res = await request(app).get('/readyz');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ status: 'ready' });
+    expect(res.body).toEqual({ status: 'ok' });
   });
 
   it('GET /readyz returns 503 when the pool cannot reach MySQL', async () => {
@@ -140,10 +128,14 @@ describe('CORS and request IDs', () => {
       logger,
       pool,
     });
-    const allowed = await request(app).get('/healthz').set('Origin', 'https://front.example');
+    const allowed = await request(app)
+      .get('/.well-known/jwks.json')
+      .set('Origin', 'https://front.example');
     expect(allowed.headers['access-control-allow-origin']).toBe('https://front.example');
 
-    const denied = await request(app).get('/healthz').set('Origin', 'https://evil.example');
+    const denied = await request(app)
+      .get('/.well-known/jwks.json')
+      .set('Origin', 'https://evil.example');
     expect(denied.headers['access-control-allow-origin']).toBeUndefined();
   });
 

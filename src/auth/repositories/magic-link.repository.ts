@@ -29,7 +29,7 @@ interface MagicLinkRow extends RowDataPacket {
 
 export async function insertMagicLink(pool: DbPool, link: NewMagicLink): Promise<void> {
   await pool.execute(
-    `INSERT INTO identity_magic_links
+    `INSERT INTO magic_links
        (id, user_id, token_hash, remember_device, expires_at, ip_hash, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
     [
@@ -47,7 +47,7 @@ export async function insertMagicLink(pool: DbPool, link: NewMagicLink): Promise
 /** A new request makes every earlier unused link for the same person unusable. */
 export async function invalidateOpenLinks(pool: DbPool, userId: string, at: Date): Promise<void> {
   await pool.execute(
-    `UPDATE identity_magic_links SET used_at = ?
+    `UPDATE magic_links SET used_at = ?
       WHERE user_id = ? AND used_at IS NULL`,
     [at, userId],
   );
@@ -60,7 +60,7 @@ export async function findMagicLinkByHash(
 ): Promise<MagicLinkRecord | null> {
   const [rows] = await pool.execute<MagicLinkRow[]>(
     `SELECT id, user_id, remember_device, expires_at, used_at
-       FROM identity_magic_links
+       FROM magic_links
       WHERE token_hash = ?
       LIMIT 1`,
     [tokenHash],
@@ -105,7 +105,7 @@ interface CodeAttemptsRow extends RowDataPacket {
 
 export async function insertMagicLinkCode(pool: DbPool, code: NewMagicLinkCode): Promise<void> {
   await pool.execute(
-    `INSERT INTO identity_magic_link_codes (magic_link_id, code_hash, created_at)
+    `INSERT INTO magic_link_codes (magic_link_id, code_hash, created_at)
      VALUES (?, ?, ?)`,
     [code.magicLinkId, code.codeHash, code.at],
   );
@@ -120,8 +120,8 @@ export async function findLatestLinkForUser(
   const [rows] = await pool.execute<LatestLinkRow[]>(
     `SELECT l.id, l.user_id, l.remember_device, l.expires_at, l.used_at,
             c.code_hash, c.code_attempts
-       FROM identity_magic_links l
-       JOIN identity_magic_link_codes c ON c.magic_link_id = l.id
+       FROM magic_links l
+       JOIN magic_link_codes c ON c.magic_link_id = l.id
       WHERE l.user_id = ?
       ORDER BY l.created_at DESC
       LIMIT 1`,
@@ -147,8 +147,8 @@ export async function findLatestLinkForUser(
 export async function findRecentLinkCodes(pool: DbPool, userId: string): Promise<Buffer[]> {
   const [rows] = await pool.execute<CodeHashRow[]>(
     `SELECT c.code_hash
-       FROM identity_magic_links l
-       JOIN identity_magic_link_codes c ON c.magic_link_id = l.id
+       FROM magic_links l
+       JOIN magic_link_codes c ON c.magic_link_id = l.id
       WHERE l.user_id = ?
       ORDER BY l.created_at DESC
       LIMIT 10`,
@@ -159,18 +159,18 @@ export async function findRecentLinkCodes(pool: DbPool, userId: string): Promise
 
 /** Undoes a spend: used when sign-in fails after the link was marked used. */
 export async function releaseMagicLink(pool: DbPool, id: string): Promise<void> {
-  await pool.execute('UPDATE identity_magic_links SET used_at = NULL WHERE id = ?', [id]);
+  await pool.execute('UPDATE magic_links SET used_at = NULL WHERE id = ?', [id]);
 }
 
 /** Counts one wrong code on a link and returns the new total. */
 export async function incrementCodeAttempts(pool: DbPool, magicLinkId: string): Promise<number> {
   await pool.execute(
-    `UPDATE identity_magic_link_codes SET code_attempts = code_attempts + 1
+    `UPDATE magic_link_codes SET code_attempts = code_attempts + 1
       WHERE magic_link_id = ?`,
     [magicLinkId],
   );
   const [rows] = await pool.execute<CodeAttemptsRow[]>(
-    'SELECT code_attempts FROM identity_magic_link_codes WHERE magic_link_id = ?',
+    'SELECT code_attempts FROM magic_link_codes WHERE magic_link_id = ?',
     [magicLinkId],
   );
   // The code row was just updated, so it exists.
@@ -184,7 +184,7 @@ export async function incrementCodeAttempts(pool: DbPool, magicLinkId: string): 
  */
 export async function consumeMagicLink(pool: DbPool, id: string, at: Date): Promise<boolean> {
   const [result] = await pool.execute<ResultSetHeader>(
-    `UPDATE identity_magic_links SET used_at = ?
+    `UPDATE magic_links SET used_at = ?
       WHERE id = ? AND used_at IS NULL AND expires_at > ?`,
     [at, id, at],
   );

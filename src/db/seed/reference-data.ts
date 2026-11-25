@@ -280,10 +280,9 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
  * grants. Rows that already exist are left alone, so this can run again safely.
  */
 export async function seedReferenceData(pool: DbPool, venueId: string): Promise<void> {
-  await seedVenueDefaults(pool, venueId);
   for (const permission of PERMISSION_CATALOG) {
     await pool.execute(
-      `INSERT IGNORE INTO identity_permissions (\`key\`, label, grp, owner_locked, from_design)
+      `INSERT IGNORE INTO permissions (\`key\`, label, grp, owner_locked, from_design)
        VALUES (?, ?, ?, ?, ?)`,
       [
         permission.key,
@@ -297,18 +296,18 @@ export async function seedReferenceData(pool: DbPool, venueId: string): Promise<
 
   for (const role of Object.keys(ROLE_IDS) as RoleKey[]) {
     await pool.execute(
-      `INSERT IGNORE INTO identity_roles (id, venue_id, \`key\`, name, is_system)
+      `INSERT IGNORE INTO roles (id, venue_id, \`key\`, name, is_system)
        VALUES (?, ?, ?, ?, 1)`,
       [ROLE_IDS[role], venueId, role, ROLE_NAMES[role]],
     );
-    await pool.execute('UPDATE identity_roles SET name = ?, is_system = 1 WHERE id = ?', [
+    await pool.execute('UPDATE roles SET name = ?, is_system = 1 WHERE id = ?', [
       ROLE_NAMES[role],
       ROLE_IDS[role],
     ]);
     for (const permission of PERMISSION_CATALOG) {
       if (!permission.defaults[role]) continue;
       await pool.execute(
-        'INSERT IGNORE INTO identity_role_permissions (role_id, permission) VALUES (?, ?)',
+        'INSERT IGNORE INTO role_permissions (role_id, permission) VALUES (?, ?)',
         [ROLE_IDS[role], permission.key],
       );
     }
@@ -324,7 +323,7 @@ const FIRST_VENUE_NAME = 'Bar Praza';
  * only: the seed script refuses to run in production.
  */
 export async function ensureDefaultVenue(pool: DbPool): Promise<string> {
-  await pool.execute('INSERT IGNORE INTO venue_venues (id, name) VALUES (?, ?)', [
+  await pool.execute('INSERT IGNORE INTO venues (id, name) VALUES (?, ?)', [
     FIRST_VENUE_ID,
     FIRST_VENUE_NAME,
   ]);
@@ -333,37 +332,11 @@ export async function ensureDefaultVenue(pool: DbPool): Promise<string> {
 
 /** Seeds the first venue of the database. Throws when no venue exists yet. */
 export async function seedFirstVenue(pool: DbPool): Promise<string> {
-  const [rows] = await pool.query<RowDataPacket[]>(
-    'SELECT id FROM venue_venues ORDER BY id LIMIT 1',
-  );
+  const [rows] = await pool.query<RowDataPacket[]>('SELECT id FROM venues ORDER BY id LIMIT 1');
   const venueId = String(rows[0]?.['id'] ?? '');
   if (venueId === '') {
     throw new Error('No venue exists yet; create the venue before seeding roles');
   }
   await seedReferenceData(pool, venueId);
   return venueId;
-}
-
-/** Demo venue settings and weekly hours. Friday to Sunday hours are an assumption until confirmed. */
-export async function seedVenueDefaults(pool: DbPool, venueId: string): Promise<void> {
-  await pool.execute(
-    'INSERT IGNORE INTO venue_settings (venue_id, demo_mode, accepting_orders, min_prep_minutes) VALUES (?, 1, 1, 20)',
-    [venueId],
-  );
-  const weekly: Array<{ weekday: number; opens: string; closes: string }> = [
-    { weekday: 1, opens: '12:00:00', closes: '00:00:00' },
-    { weekday: 2, opens: '12:00:00', closes: '00:00:00' },
-    { weekday: 3, opens: '12:00:00', closes: '00:00:00' },
-    { weekday: 4, opens: '12:00:00', closes: '00:00:00' },
-    { weekday: 5, opens: '12:00:00', closes: '02:00:00' },
-    { weekday: 6, opens: '12:00:00', closes: '02:00:00' },
-    { weekday: 7, opens: '12:00:00', closes: '02:00:00' },
-  ];
-  for (const day of weekly) {
-    await pool.execute(
-      `INSERT IGNORE INTO venue_opening_hours (id, venue_id, weekday, opens_at, closes_at, is_open, applies_to)
-       VALUES (UUID(), ?, ?, ?, ?, 1, 'venue')`,
-      [venueId, day.weekday, day.opens, day.closes],
-    );
-  }
 }

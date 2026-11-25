@@ -48,30 +48,29 @@ export async function seedStaffAccounts(
 
   for (const account of valid) {
     await pool.execute(
-      `INSERT IGNORE INTO identity_users (id, email, password_hash, display_name, kind, is_locked)
+      `INSERT IGNORE INTO users (id, email, password_hash, display_name, kind, is_locked)
        VALUES (?, ?, ?, ?, 'staff', 0)`,
       [randomUUID(), account.email, passwordHash, account.displayName],
     );
-    const [users] = await pool.query<RowDataPacket[]>(
-      'SELECT id FROM identity_users WHERE email = ?',
-      [account.email],
-    );
+    const [users] = await pool.query<RowDataPacket[]>('SELECT id FROM users WHERE email = ?', [
+      account.email,
+    ]);
     const [{ id: userId }] = oneId.parse(users);
 
     await pool.execute(
-      `INSERT IGNORE INTO identity_staff_members
+      `INSERT IGNORE INTO staff_members
          (id, venue_id, user_id, role_id, display_name, is_active)
        VALUES (?, ?, ?, ?, ?, 1)`,
       [randomUUID(), venueId, userId, ROLE_IDS[account.role], account.displayName],
     );
     const [staff] = await pool.query<RowDataPacket[]>(
-      'SELECT id FROM identity_staff_members WHERE venue_id = ? AND user_id = ?',
+      'SELECT id FROM staff_members WHERE venue_id = ? AND user_id = ?',
       [venueId, userId],
     );
     const [{ id: staffId }] = oneId.parse(staff);
 
     const [pinRows] = await pool.query<RowDataPacket[]>(
-      'SELECT COUNT(*) AS n FROM identity_staff_pins WHERE staff_id = ?',
+      'SELECT COUNT(*) AS n FROM staff_pins WHERE staff_id = ?',
       [staffId],
     );
     const [{ n: pinCount }] = oneCount.parse(pinRows);

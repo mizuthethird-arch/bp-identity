@@ -64,7 +64,7 @@ describe('staff-pin.repository', () => {
       });
 
       const { sql, params } = callOf(fake.query);
-      expect(sql).toContain('FROM identity_staff_pins');
+      expect(sql).toContain('FROM staff_pins');
       expect(sql).toContain('WHERE staff_id = ?');
       expect(sql).toContain('LIMIT 1');
       expect(params).toEqual([STAFF_ID]);
@@ -97,7 +97,7 @@ describe('staff-pin.repository', () => {
       await expect(recordPinFailure(fake.pool, STAFF_ID, AT, LOCK)).resolves.toBe(5);
 
       const update = callOf(fake.execute);
-      expect(update.sql).toContain('UPDATE identity_staff_pins');
+      expect(update.sql).toContain('UPDATE staff_pins');
       expect(update.sql).toContain('failed_attempts = failed_attempts + 1');
       expect(update.sql).toContain('locked_until = ?');
       expect(update.params).toEqual([LOCK, AT, STAFF_ID]);
@@ -127,7 +127,7 @@ describe('staff-pin.repository', () => {
       await resetPinFailures(fake.pool, STAFF_ID, AT);
 
       const { sql, params } = callOf(fake.execute);
-      expect(sql).toContain('UPDATE identity_staff_pins');
+      expect(sql).toContain('UPDATE staff_pins');
       expect(sql).toContain('failed_attempts = 0');
       expect(sql).toContain('locked_until = NULL');
       expect(sql).toContain('WHERE staff_id = ?');
@@ -141,7 +141,7 @@ describe('staff-pin.repository', () => {
       await setStaffPinHash(fake.pool, STAFF_ID, HASH, AT);
 
       const { sql, params } = callOf(fake.execute);
-      expect(sql).toContain('INSERT INTO identity_staff_pins');
+      expect(sql).toContain('INSERT INTO staff_pins');
       expect(sql).toContain('ON DUPLICATE KEY UPDATE');
       expect(sql).toContain('pin_hash = VALUES(pin_hash)');
       expect(params).toEqual([STAFF_ID, HASH, AT]);
@@ -168,7 +168,7 @@ describe('device.repository', () => {
       });
 
       const { sql, params } = callOf(fake.query);
-      expect(sql).toContain('FROM identity_devices');
+      expect(sql).toContain('FROM devices');
       expect(sql).toContain('WHERE id = ? AND revoked_at IS NULL');
       expect(params).toEqual([DEVICE_ID]);
     });
@@ -201,7 +201,7 @@ describe('device.repository', () => {
       await expect(revokeDevice(fake.pool, DEVICE_ID, AT)).resolves.toBe(true);
 
       const { sql, params } = callOf(fake.execute);
-      expect(sql).toContain('UPDATE identity_devices');
+      expect(sql).toContain('UPDATE devices');
       expect(sql).toContain('SET revoked_at = ?');
       expect(sql).toContain('revoked_at IS NULL');
       expect(params).toEqual([AT, DEVICE_ID]);
@@ -220,7 +220,7 @@ describe('device.repository', () => {
       await touchDevice(fake.pool, DEVICE_ID, AT);
 
       const { sql, params } = callOf(fake.execute);
-      expect(sql).toContain('UPDATE identity_devices');
+      expect(sql).toContain('UPDATE devices');
       expect(sql).toContain('SET last_seen_at = ?');
       expect(sql).toContain('revoked_at IS NULL');
       expect(params).toEqual([AT, DEVICE_ID]);
@@ -243,7 +243,7 @@ describe('auth-attempt.repository', () => {
       });
 
       const { sql, params } = callOf(fake.execute);
-      expect(sql).toContain('INSERT INTO identity_auth_attempts');
+      expect(sql).toContain('INSERT INTO auth_attempts');
       expect(sql).toContain('UUID()');
       expect(params).toEqual(['pin', STAFF_ID, ipHash, 'fail_wrong_pin', AT]);
     });

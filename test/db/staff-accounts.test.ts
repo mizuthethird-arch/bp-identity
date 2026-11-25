@@ -2,7 +2,7 @@ import argon2 from 'argon2';
 import type { RowDataPacket } from 'mysql2';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseEnv } from '../../src/config/env.js';
-import { runMigrations } from '../../src/db/migrate.js';
+import { runMigrations } from '../helpers/migrate.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
 import {
   ensureDefaultVenue,
@@ -51,9 +51,9 @@ async function staffRowsFor(emails: string[]): Promise<StaffRow[]> {
   const [rows] = await pool.query<StaffRow[]>(
     `SELECT sm.id AS staff_id, sm.role_id, sm.venue_id, sm.is_active, u.kind,
             u.password_hash, p.pin_hash, u.email
-       FROM identity_users u
-       JOIN identity_staff_members sm ON sm.user_id = u.id
-  LEFT JOIN identity_staff_pins p ON p.staff_id = sm.id
+       FROM users u
+       JOIN staff_members sm ON sm.user_id = u.id
+  LEFT JOIN staff_pins p ON p.staff_id = sm.id
       WHERE u.email IN (${placeholders})
       ORDER BY u.email`,
     emails,
@@ -75,19 +75,19 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await pool.query(
-    `DELETE p FROM identity_staff_pins p
-       JOIN identity_staff_members sm ON sm.id = p.staff_id
-       JOIN identity_users u ON u.id = sm.user_id
+    `DELETE p FROM staff_pins p
+       JOIN staff_members sm ON sm.id = p.staff_id
+       JOIN users u ON u.id = sm.user_id
       WHERE u.email IN (?, ?, ?)`,
     TEST_EMAILS,
   );
   await pool.query(
-    `DELETE sm FROM identity_staff_members sm
-       JOIN identity_users u ON u.id = sm.user_id
+    `DELETE sm FROM staff_members sm
+       JOIN users u ON u.id = sm.user_id
       WHERE u.email IN (?, ?, ?)`,
     TEST_EMAILS,
   );
-  await pool.query('DELETE FROM identity_users WHERE email IN (?, ?, ?)', TEST_EMAILS);
+  await pool.query('DELETE FROM users WHERE email IN (?, ?, ?)', TEST_EMAILS);
   await pool.end();
 });
 
@@ -108,7 +108,7 @@ describe('ensureDefaultVenue', () => {
   it('creates the default venue once and returns its id both times', async () => {
     expect(await ensureDefaultVenue(pool)).toBe(FIRST_VENUE_ID);
     expect(await ensureDefaultVenue(pool)).toBe(FIRST_VENUE_ID);
-    const count = await countRows('SELECT COUNT(*) AS n FROM venue_venues WHERE id = ?', [
+    const count = await countRows('SELECT COUNT(*) AS n FROM venues WHERE id = ?', [
       FIRST_VENUE_ID,
     ]);
     expect(count).toBe(1);

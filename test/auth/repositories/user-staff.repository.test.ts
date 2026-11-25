@@ -111,7 +111,7 @@ describe('markLastLogin', () => {
     const fake = makeFakePool();
     await markLastLogin(fake.pool, USER_ID, AT);
     const { sql, params } = firstCall(fake.execute);
-    expect(sql).toMatch(/UPDATE identity_users/);
+    expect(sql).toMatch(/UPDATE users/);
     expect(sql).toMatch(/SET last_login_at = \?/);
     expect(sql).toMatch(/WHERE id = \?/);
     expect(params).toEqual([AT, USER_ID]);
@@ -138,7 +138,7 @@ describe('findActiveStaffByUserId', () => {
     const fake = makeFakePool([]);
     await findActiveStaffByUserId(fake.pool, USER_ID);
     const { sql, params } = firstCall(fake.query);
-    expect(sql).toContain('JOIN identity_roles r ON r.id = sm.role_id');
+    expect(sql).toContain('JOIN roles r ON r.id = sm.role_id');
     expect(sql).toContain('WHERE sm.user_id = ? AND sm.is_active = 1');
     expect(sql).not.toContain(USER_ID);
     expect(params).toEqual([USER_ID]);
@@ -160,7 +160,7 @@ describe('markStaffAccess', () => {
     const fake = makeFakePool();
     await markStaffAccess(fake.pool, STAFF_ID, AT, 'panel');
     const { sql, params } = firstCall(fake.execute);
-    expect(sql).toMatch(/UPDATE identity_staff_members/);
+    expect(sql).toMatch(/UPDATE staff_members/);
     expect(sql).toMatch(/SET last_access_at = \?, last_access_surface = \?/);
     expect(sql).toMatch(/WHERE id = \?/);
     expect(sql).not.toContain('panel');

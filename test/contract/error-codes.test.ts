@@ -46,7 +46,10 @@ describe('error codes', () => {
   });
 
   it('are used in the OpenAPI document without the old uppercase names', () => {
-    const spec = readFileSync(join(ROOT, 'docs', 'openapi', 'staff-auth.yaml'), 'utf8');
+    const spec = readFileSync(
+      join(ROOT, 'node_modules', '@barpraza', 'contracts', 'openapi', 'identity.yaml'),
+      'utf8',
+    );
     expect(spec).not.toMatch(LEGACY_UPPERCASE);
   });
 });

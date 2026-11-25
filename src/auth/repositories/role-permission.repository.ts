@@ -9,7 +9,7 @@ interface PermissionRow extends RowDataPacket {
 export async function findPermissionsByRoleId(pool: DbPool, roleId: string): Promise<string[]> {
   const [rows] = await pool.query<PermissionRow[]>(
     `SELECT permission
-       FROM identity_role_permissions
+       FROM role_permissions
       WHERE role_id = ?
       ORDER BY permission`,
     [roleId],
@@ -22,8 +22,8 @@ export async function findPermissionsByRoleId(pool: DbPool, roleId: string): Pro
 export async function findPermissionsByRoleKey(pool: DbPool, roleKey: string): Promise<string[]> {
   const [rows] = await pool.query<PermissionRow[]>(
     `SELECT rp.permission
-       FROM identity_role_permissions rp
-       JOIN identity_roles r ON r.id = rp.role_id
+       FROM role_permissions rp
+       JOIN roles r ON r.id = rp.role_id
       WHERE r.\`key\` = ?
       ORDER BY rp.permission`,
     [roleKey],
@@ -39,7 +39,7 @@ export async function removePermissionFromRole(
   permission: string,
 ): Promise<boolean> {
   const [result] = await pool.execute<ResultSetHeader>(
-    `DELETE FROM identity_role_permissions
+    `DELETE FROM role_permissions
       WHERE role_id = ? AND permission = ?`,
     [roleId, permission],
   );

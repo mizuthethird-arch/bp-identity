@@ -9,7 +9,7 @@ import { createApp } from '../../src/app.js';
 import { parseEnv } from '../../src/config/env.js';
 import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
-import { runMigrations } from '../../src/db/migrate.js';
+import { runMigrations } from '../helpers/migrate.js';
 import type { Mailer, MailMessage } from '../../src/mail/mailer.js';
 import {
   seedLoginFixtures,
@@ -67,12 +67,12 @@ beforeAll(async () => {
   ownerUserId = randomUUID();
   ownerStaffId = randomUUID();
   await pool.query(
-    `INSERT INTO identity_users (id, email, password_hash, display_name, kind)
+    `INSERT INTO users (id, email, password_hash, display_name, kind)
      VALUES (?, ?, ?, 'Reset Owner', 'staff')`,
     [ownerUserId, OWNER, await argon2.hash(OLD_PASSWORD)],
   );
   await pool.query(
-    `INSERT INTO identity_staff_members (id, venue_id, user_id, role_id, display_name, is_active)
+    `INSERT INTO staff_members (id, venue_id, user_id, role_id, display_name, is_active)
      VALUES (?, ?, ?, ?, 'Reset Owner', 1)`,
     [ownerStaffId, VENUE_ID, ownerUserId, ROLE_ID],
   );
@@ -82,10 +82,10 @@ beforeEach(async () => {
   mailer.sent.length = 0;
   logLines.length = 0;
   await pool.query(
-    "DELETE FROM identity_auth_attempts WHERE kind IN ('password_reset', 'magic_link', 'login')",
+    "DELETE FROM auth_attempts WHERE kind IN ('password_reset', 'magic_link', 'login')",
   );
-  await pool.query('UPDATE identity_staff_members SET is_active = 1 WHERE id = ?', [ownerStaffId]);
-  await pool.query('UPDATE identity_users SET password_hash = ? WHERE id = ?', [
+  await pool.query('UPDATE staff_members SET is_active = 1 WHERE id = ?', [ownerStaffId]);
+  await pool.query('UPDATE users SET password_hash = ? WHERE id = ?', [
     await argon2.hash(OLD_PASSWORD),
     ownerUserId,
   ]);
@@ -93,14 +93,14 @@ beforeEach(async () => {
 
 afterAll(async () => {
   await pool.query(
-    'DELETE FROM identity_refresh_tokens WHERE session_id IN (SELECT id FROM identity_sessions WHERE user_id = ?)',
+    'DELETE FROM refresh_tokens WHERE session_id IN (SELECT id FROM sessions WHERE user_id = ?)',
     [ownerUserId],
   );
-  await pool.query('DELETE FROM identity_sessions WHERE user_id = ?', [ownerUserId]);
-  await pool.query('DELETE FROM identity_password_resets WHERE user_id = ?', [ownerUserId]);
-  await pool.query('DELETE FROM identity_magic_links WHERE user_id = ?', [ownerUserId]);
-  await pool.query('DELETE FROM identity_staff_members WHERE id = ?', [ownerStaffId]);
-  await pool.query('DELETE FROM identity_users WHERE id = ?', [ownerUserId]);
+  await pool.query('DELETE FROM sessions WHERE user_id = ?', [ownerUserId]);
+  await pool.query('DELETE FROM password_resets WHERE user_id = ?', [ownerUserId]);
+  await pool.query('DELETE FROM magic_links WHERE user_id = ?', [ownerUserId]);
+  await pool.query('DELETE FROM staff_members WHERE id = ?', [ownerStaffId]);
+  await pool.query('DELETE FROM users WHERE id = ?', [ownerUserId]);
   await clearLoginFixtures(pool);
   await pool.end();
 });
@@ -180,7 +180,7 @@ function tokenFromLatestEmail(): string {
 /** Inserts a reset row whose token the test knows, with a chosen expiry. */
 async function insertReset(token: string, expiresAt: Date): Promise<void> {
   await pool.query(
-    `INSERT INTO identity_password_resets (id, user_id, token_hash, expires_at, created_at)
+    `INSERT INTO password_resets (id, user_id, token_hash, expires_at, created_at)
      VALUES (?, ?, ?, ?, NOW(3))`,
     [randomUUID(), ownerUserId, sha256(token), expiresAt],
   );
@@ -188,7 +188,7 @@ async function insertReset(token: string, expiresAt: Date): Promise<void> {
 
 async function resetRowFor(token: string): Promise<RowDataPacket | undefined> {
   const [rows] = await pool.query<RowDataPacket[]>(
-    'SELECT used_at FROM identity_password_resets WHERE token_hash = ?',
+    'SELECT used_at FROM password_resets WHERE token_hash = ?',
     [sha256(token)],
   );
   return rows[0];
@@ -314,9 +314,7 @@ describe('POST /api/v1/staff/auth/password/reset', () => {
   it('answers 403 when the staff member was deactivated after the reset was requested', async () => {
     await forgot(OWNER);
     const token = tokenFromLatestEmail();
-    await pool.query('UPDATE identity_staff_members SET is_active = 0 WHERE id = ?', [
-      ownerStaffId,
-    ]);
+    await pool.query('UPDATE staff_members SET is_active = 0 WHERE id = ?', [ownerStaffId]);
 
     const res = await resetWith(token, NEW_PASSWORD);
     expect(res.status).toBe(403);
@@ -376,7 +374,7 @@ describe('POST /api/v1/staff/auth/password/reset', () => {
     const token = tokenFromLatestEmail();
     const magic = randomBytes(32).toString('base64url');
     await pool.query(
-      `INSERT INTO identity_magic_links (id, user_id, token_hash, remember_device, expires_at, created_at)
+      `INSERT INTO magic_links (id, user_id, token_hash, remember_device, expires_at, created_at)
        VALUES (?, ?, ?, 0, ?, NOW(3))`,
       [randomUUID(), ownerUserId, sha256(magic), new Date(Date.now() + 15 * 60 * 1000)],
     );
@@ -384,7 +382,7 @@ describe('POST /api/v1/staff/auth/password/reset', () => {
     expect((await resetWith(token, NEW_PASSWORD)).status).toBe(204);
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      'SELECT used_at FROM identity_magic_links WHERE token_hash = ?',
+      'SELECT used_at FROM magic_links WHERE token_hash = ?',
       [sha256(magic)],
     );
     expect(rows[0]?.['used_at']).not.toBeNull();

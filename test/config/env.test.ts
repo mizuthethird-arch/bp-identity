@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseEnv } from '../../src/config/env.js';
@@ -52,8 +53,11 @@ describe('parseEnv', () => {
     for (const line of example.split('\n')) {
       if (line.trim() === '' || line.startsWith('#')) continue;
       const separator = line.indexOf('=');
-      source[line.slice(0, separator)] = line.slice(separator + 1);
+      const name = line.slice(0, separator);
+      if (!name.endsWith('_FILE')) source[name] = line.slice(separator + 1);
     }
+    source.DB_PASSWORD = 'from-the-secret-file';
+    source.MAGIC_LINK_CODE_PEPPER = 'p'.repeat(32);
     source.JWT_SIGNING_KEYS = JSON.stringify([{ ...jwk, kid }]);
     source.JWT_ACTIVE_KID = kid;
 
@@ -70,8 +74,8 @@ describe('parseEnv', () => {
       .map((line) => line.slice(0, line.indexOf('=')));
     expect(names).not.toContain('JWT_SECRET');
     for (const name of [
-      'JWT_SIGNING_KEYS',
-      'JWT_ACTIVE_KID',
+      'JWT_SIGNING_KEYS_FILE',
+      'JWT_ACTIVE_KID_FILE',
       'PANEL_URL',
       'COOKIE_SECURE',
       'COOKIE_NAME_PREFIX',
@@ -373,5 +377,38 @@ describe('T037 VALKEY_URL', () => {
 
   it('rejects a value that is not a URL', () => {
     expect(() => parseEnv({ ...validSource, VALKEY_URL: 'valkey' })).toThrow();
+  });
+});
+
+describe('Docker secret files', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'identity-env-'));
+  const file = (name: string, value: string): string => {
+    writeFileSync(join(dir, name), `${value}\n`);
+    return join(dir, name);
+  };
+
+  it('reads the secrets from <VAR>_FILE and accepts the {"keys": [...]} JWK set of make secrets', () => {
+    const {
+      DB_PASSWORD: _p,
+      JWT_SIGNING_KEYS: _k,
+      JWT_ACTIVE_KID: _a,
+      MAGIC_LINK_CODE_PEPPER: _m,
+      ...rest
+    } = validSource;
+    const env = parseEnv({
+      ...rest,
+      DB_PASSWORD_FILE: file('db', 'from-file'),
+      JWT_SIGNING_KEYS_FILE: file('keys', JSON.stringify({ keys: [signingKey] })),
+      JWT_ACTIVE_KID_FILE: file('kid', 'k1'),
+      MAGIC_LINK_CODE_PEPPER_FILE: file('pepper', 'p'.repeat(32)),
+    });
+    expect(env.DB_PASSWORD).toBe('from-file');
+    expect(env.signingKeys).toHaveLength(1);
+    expect(env.JWT_ACTIVE_KID).toBe('k1');
+  });
+
+  it('keeps a variable that is set directly over its file', () => {
+    const env = parseEnv({ ...validSource, DB_PASSWORD_FILE: join(dir, 'missing') });
+    expect(env.DB_PASSWORD).toBe('super-secret-value');
   });
 });

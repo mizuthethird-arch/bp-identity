@@ -7,7 +7,7 @@ import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
 import { verifyStaffAccessToken, type SigningKey } from '../../src/auth/staff-token.js';
 import { importSigningKey } from '../../src/auth/signing-keys.js';
-import { runMigrations } from '../../src/db/migrate.js';
+import { runMigrations } from '../helpers/migrate.js';
 import { seedLoginFixtures, clearLoginFixtures } from '../helpers/login-fixtures.js';
 import { LOGIN_ORIGIN, loginCsrf } from '../helpers/login-csrf.js';
 
@@ -108,7 +108,7 @@ describe('POST /v1/staff/auth/login — happy path', () => {
       .use(loginCsrf())
       .send({ email: 'encargado@example.com', password: 'Str0ng!Pass#1' });
 
-    const [rows] = await pool.query('SELECT last_login_at FROM identity_users WHERE email = ?', [
+    const [rows] = await pool.query('SELECT last_login_at FROM users WHERE email = ?', [
       'encargado@example.com',
     ]);
     const row = (rows as Array<{ last_login_at: Date | null }>)[0];
@@ -123,8 +123,8 @@ describe('POST /v1/staff/auth/login — happy path', () => {
 
     expect(res.status).toBe(200);
     const [rows] = await pool.query(
-      `SELECT surface, auth_method FROM identity_sessions
-       WHERE user_id = (SELECT id FROM identity_users WHERE email = ?)
+      `SELECT surface, auth_method FROM sessions
+       WHERE user_id = (SELECT id FROM users WHERE email = ?)
        ORDER BY created_at DESC LIMIT 1`,
       ['encargado@example.com'],
     );
@@ -312,7 +312,7 @@ describe('POST /api/v1/staff/auth/login — access token [SEC]', () => {
     expect(claims?.vid).toBe(body.staff.venueId);
 
     const [rows] = await pool.query(
-      'SELECT id, user_id, staff_id, expires_at FROM identity_sessions WHERE id = ?',
+      'SELECT id, user_id, staff_id, expires_at FROM sessions WHERE id = ?',
       [claims?.sid],
     );
     const row = (rows as Array<{ id: string; user_id: string; staff_id: string }>)[0];

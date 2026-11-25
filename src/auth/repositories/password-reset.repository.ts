@@ -24,7 +24,7 @@ interface ResetRow extends RowDataPacket {
 
 export async function insertPasswordReset(db: Db, reset: NewPasswordReset): Promise<void> {
   await db.execute(
-    `INSERT INTO identity_password_resets (id, user_id, token_hash, expires_at, created_at)
+    `INSERT INTO password_resets (id, user_id, token_hash, expires_at, created_at)
      VALUES (?, ?, ?, ?, ?)`,
     [reset.id, reset.userId, reset.tokenHash, reset.expiresAt, reset.at],
   );
@@ -33,7 +33,7 @@ export async function insertPasswordReset(db: Db, reset: NewPasswordReset): Prom
 /** Marks every unused reset of a user as used, so earlier links stop working. */
 export async function invalidateOpenResets(db: Db, userId: string, at: Date): Promise<void> {
   await db.execute(
-    `UPDATE identity_password_resets SET used_at = ?
+    `UPDATE password_resets SET used_at = ?
       WHERE user_id = ? AND used_at IS NULL`,
     [at, userId],
   );
@@ -51,7 +51,7 @@ export async function findPasswordReset(
 ): Promise<PasswordResetRecord | null> {
   const [rows] = await db.query<ResetRow[]>(
     `SELECT id, user_id, (used_at IS NULL AND expires_at > ?) AS is_open
-       FROM identity_password_resets
+       FROM password_resets
       WHERE token_hash = ?${forUpdate ? ' FOR UPDATE' : ''}`,
     [at, tokenHash],
   );
@@ -60,7 +60,7 @@ export async function findPasswordReset(
 }
 
 export async function markPasswordResetUsed(db: Db, id: string, at: Date): Promise<void> {
-  await db.execute('UPDATE identity_password_resets SET used_at = ? WHERE id = ?', [at, id]);
+  await db.execute('UPDATE password_resets SET used_at = ? WHERE id = ?', [at, id]);
 }
 
 interface ActiveRow extends RowDataPacket {
@@ -70,7 +70,7 @@ interface ActiveRow extends RowDataPacket {
 /** True while the user still has at least one active staff membership. */
 export async function hasActiveStaffMembership(db: Db, userId: string): Promise<boolean> {
   const [rows] = await db.query<ActiveRow[]>(
-    `SELECT 1 AS found FROM identity_staff_members
+    `SELECT 1 AS found FROM staff_members
       WHERE user_id = ? AND is_active = 1
       LIMIT 1`,
     [userId],
@@ -84,7 +84,7 @@ export async function setPasswordHash(
   passwordHash: string,
   at: Date,
 ): Promise<void> {
-  await db.execute('UPDATE identity_users SET password_hash = ?, updated_at = ? WHERE id = ?', [
+  await db.execute('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?', [
     passwordHash,
     at,
     userId,
@@ -93,25 +93,25 @@ export async function setPasswordHash(
 
 /** Ends every staff session the user has. Their access tokens fail the per-request check. */
 export async function revokeUserSessions(db: Db, userId: string, at: Date): Promise<void> {
-  await db.execute(
-    'UPDATE identity_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL',
-    [at, userId],
-  );
+  await db.execute('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', [
+    at,
+    userId,
+  ]);
 }
 
 /** Revokes every refresh token of the user's sessions, so no session can be renewed. */
 export async function revokeUserRefreshTokens(db: Db, userId: string, at: Date): Promise<void> {
   await db.execute(
-    `UPDATE identity_refresh_tokens SET revoked_at = ?
+    `UPDATE refresh_tokens SET revoked_at = ?
       WHERE revoked_at IS NULL
-        AND session_id IN (SELECT id FROM identity_sessions WHERE user_id = ?)`,
+        AND session_id IN (SELECT id FROM sessions WHERE user_id = ?)`,
     [at, userId],
   );
 }
 
 export async function invalidateOpenMagicLinks(db: Db, userId: string, at: Date): Promise<void> {
-  await db.execute(
-    'UPDATE identity_magic_links SET used_at = ? WHERE user_id = ? AND used_at IS NULL',
-    [at, userId],
-  );
+  await db.execute('UPDATE magic_links SET used_at = ? WHERE user_id = ? AND used_at IS NULL', [
+    at,
+    userId,
+  ]);
 }

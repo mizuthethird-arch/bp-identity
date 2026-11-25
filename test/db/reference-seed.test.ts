@@ -20,8 +20,6 @@ describe('seedFirstVenue with a venue', () => {
       },
     } as unknown as DbPool;
     await expect(seedFirstVenue(pool)).resolves.toBe('venue-1');
-    expect(executed.some((sql) => sql.includes('INSERT IGNORE INTO identity_permissions'))).toBe(
-      true,
-    );
+    expect(executed.some((sql) => sql.includes('INSERT IGNORE INTO permissions'))).toBe(true);
   });
 });

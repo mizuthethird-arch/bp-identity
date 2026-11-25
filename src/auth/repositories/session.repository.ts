@@ -44,7 +44,7 @@ interface SessionRow extends RowDataPacket {
 
 export async function insertSession(db: Db, session: NewSession): Promise<void> {
   await db.execute(
-    `INSERT INTO identity_sessions
+    `INSERT INTO sessions
        (id, user_id, staff_id, surface, auth_method, ip_hash, user_agent,
         expires_at, last_seen_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -72,7 +72,7 @@ export async function setSessionDevice(
   deviceId: string,
   expiresAt: Date,
 ): Promise<void> {
-  await pool.execute(`UPDATE identity_sessions SET device_id = ?, expires_at = ? WHERE id = ?`, [
+  await pool.execute(`UPDATE sessions SET device_id = ?, expires_at = ? WHERE id = ?`, [
     deviceId,
     expiresAt,
     sessionId,
@@ -83,7 +83,7 @@ export async function findSessionById(pool: DbPool, id: string): Promise<Session
   const [rows] = await pool.execute<SessionRow[]>(
     `SELECT id, user_id, staff_id, surface, auth_method, expires_at, last_seen_at, revoked_at,
             device_id
-       FROM identity_sessions
+       FROM sessions
       WHERE id = ?
       LIMIT 1`,
     [id],
@@ -114,7 +114,7 @@ export async function touchSession(
   expiresAt: Date,
 ): Promise<void> {
   await pool.execute(
-    `UPDATE identity_sessions
+    `UPDATE sessions
         SET last_seen_at = ?, expires_at = ?
       WHERE id = ? AND revoked_at IS NULL`,
     [lastSeenAt, expiresAt, id],
@@ -123,7 +123,7 @@ export async function touchSession(
 
 export async function revokeSession(pool: DbPool, id: string, at: Date): Promise<boolean> {
   const [result] = await pool.execute<ResultSetHeader>(
-    `UPDATE identity_sessions
+    `UPDATE sessions
         SET revoked_at = ?
       WHERE id = ? AND revoked_at IS NULL`,
     [at, id],
@@ -139,7 +139,7 @@ export async function revokeSessionsByDevice(
   at: Date,
 ): Promise<number> {
   const [result] = await pool.execute<ResultSetHeader>(
-    `UPDATE identity_sessions
+    `UPDATE sessions
         SET revoked_at = ?
       WHERE device_id = ? AND revoked_at IS NULL`,
     [at, deviceId],
@@ -174,9 +174,9 @@ export async function findSessionStaffById(
 ): Promise<SessionStaffRecord | null> {
   const [rows] = await pool.execute<SessionStaffRow[]>(
     `SELECT s.user_id, s.staff_id, sm.venue_id, r.name AS role_key, s.auth_method
-       FROM identity_sessions s
-       JOIN identity_staff_members sm ON sm.id = s.staff_id
-       JOIN identity_roles r ON r.id = sm.role_id
+       FROM sessions s
+       JOIN staff_members sm ON sm.id = s.staff_id
+       JOIN roles r ON r.id = sm.role_id
       WHERE s.id = ? AND sm.is_active = 1
       LIMIT 1`,
     [sessionId],

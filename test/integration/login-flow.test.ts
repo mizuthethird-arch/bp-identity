@@ -5,7 +5,7 @@ import { createApp } from '../../src/app.js';
 import { parseEnv } from '../../src/config/env.js';
 import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
-import { runMigrations } from '../../src/db/migrate.js';
+import { runMigrations } from '../helpers/migrate.js';
 import { seedLoginFixtures, clearLoginFixtures } from '../helpers/login-fixtures.js';
 import { loginCsrf } from '../helpers/login-csrf.js';
 import { importSigningKey } from '../../src/auth/signing-keys.js';
@@ -298,8 +298,8 @@ describe('refresh edge cases (integration)', () => {
   it('refuses a refresh when the session was revoked, even with a valid refresh token', async () => {
     const { refresh, csrf } = await login();
     await pool.query(
-      `UPDATE identity_sessions SET revoked_at = NOW()
-        WHERE user_id = (SELECT id FROM identity_users WHERE email = ?) AND revoked_at IS NULL`,
+      `UPDATE sessions SET revoked_at = NOW()
+        WHERE user_id = (SELECT id FROM users WHERE email = ?) AND revoked_at IS NULL`,
       ['encargado@example.com'],
     );
 
@@ -313,8 +313,8 @@ describe('refresh edge cases (integration)', () => {
   it('refuses a refresh when the staff membership was deactivated after login', async () => {
     const { refresh, csrf } = await login();
     await pool.query(
-      `UPDATE identity_staff_members SET is_active = 0
-        WHERE user_id = (SELECT id FROM identity_users WHERE email = ?)`,
+      `UPDATE staff_members SET is_active = 0
+        WHERE user_id = (SELECT id FROM users WHERE email = ?)`,
       ['encargado@example.com'],
     );
     try {
@@ -325,8 +325,8 @@ describe('refresh edge cases (integration)', () => {
       expect((res.body as { error: { code: string } }).error.code).toBe('session_expired');
     } finally {
       await pool.query(
-        `UPDATE identity_staff_members SET is_active = 1
-          WHERE user_id = (SELECT id FROM identity_users WHERE email = ?)`,
+        `UPDATE staff_members SET is_active = 1
+          WHERE user_id = (SELECT id FROM users WHERE email = ?)`,
         ['encargado@example.com'],
       );
     }
@@ -351,7 +351,7 @@ describe('refresh edge cases (integration)', () => {
 describe('me edge cases (integration)', () => {
   it('refuses /me when the user was soft-deleted after login', async () => {
     const { access } = await login();
-    await pool.query(`UPDATE identity_users SET deleted_at = NOW() WHERE email = ?`, [
+    await pool.query(`UPDATE users SET deleted_at = NOW() WHERE email = ?`, [
       'encargado@example.com',
     ]);
     try {
@@ -361,7 +361,7 @@ describe('me edge cases (integration)', () => {
       expect(res.status).toBe(403);
       expect((res.body as { error: { code: string } }).error.code).toBe('no_panel_access');
     } finally {
-      await pool.query(`UPDATE identity_users SET deleted_at = NULL WHERE email = ?`, [
+      await pool.query(`UPDATE users SET deleted_at = NULL WHERE email = ?`, [
         'encargado@example.com',
       ]);
     }

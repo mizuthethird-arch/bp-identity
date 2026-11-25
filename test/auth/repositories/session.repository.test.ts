@@ -33,7 +33,7 @@ describe('insertSession', () => {
 
     expect(execute).toHaveBeenCalledTimes(1);
     const [sql, params] = execute.mock.calls[0] as [string, unknown[]];
-    expect(sql).toContain('INSERT INTO identity_sessions');
+    expect(sql).toContain('INSERT INTO sessions');
     expect(params).toEqual([
       baseSession.id,
       baseSession.userId,
@@ -162,7 +162,7 @@ describe('touchSession', () => {
     await touchSession(makeFakePool(execute), baseSession.id, lastSeenAt, expiresAt);
 
     const [sql, params] = execute.mock.calls[0] as [string, unknown[]];
-    expect(sql).toContain('UPDATE identity_sessions');
+    expect(sql).toContain('UPDATE sessions');
     expect(sql).toContain('SET last_seen_at = ?, expires_at = ?');
     expect(sql).toContain('revoked_at IS NULL');
     expect(params).toEqual([lastSeenAt, expiresAt, baseSession.id]);

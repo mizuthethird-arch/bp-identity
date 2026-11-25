@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 // Every migration has a reversal script, and every reversal has a migration. A migration
 // without its down file fails the gate, so no schema change can ship without a rollback path.
 
-const ROOT = join(import.meta.dirname, '..', '..', 'src', 'db', 'migrations');
+const ROOT = join(import.meta.dirname, '..', '..', 'migrations');
 const DOWN = join(ROOT, 'down');
 
 function upNames(): string[] {

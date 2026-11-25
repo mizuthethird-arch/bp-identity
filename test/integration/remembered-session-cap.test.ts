@@ -7,7 +7,7 @@ import { createApp } from '../../src/app.js';
 import { parseEnv } from '../../src/config/env.js';
 import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
-import { runMigrations } from '../../src/db/migrate.js';
+import { runMigrations } from '../helpers/migrate.js';
 import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
 import { loginCsrf } from '../helpers/login-csrf.js';
 
@@ -39,11 +39,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await pool.query(
-    `DELETE FROM identity_device_tokens WHERE device_id IN
-    (SELECT id FROM identity_devices WHERE venue_id = ?)`,
+    `DELETE FROM device_tokens WHERE device_id IN
+    (SELECT id FROM devices WHERE venue_id = ?)`,
     [VENUE_ID],
   );
-  await pool.query(`DELETE FROM identity_devices WHERE venue_id = ?`, [VENUE_ID]);
+  await pool.query(`DELETE FROM devices WHERE venue_id = ?`, [VENUE_ID]);
   await clearLoginFixtures(pool);
   await pool.end();
 });
@@ -95,8 +95,8 @@ async function sessionFor(refreshToken: string): Promise<{
 }> {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT s.id, s.expires_at, s.device_id
-       FROM identity_refresh_tokens rt
-       JOIN identity_sessions s ON s.id = rt.session_id
+       FROM refresh_tokens rt
+       JOIN sessions s ON s.id = rt.session_id
       WHERE rt.token_hash = ?`,
     [sha256(refreshToken)],
   );
@@ -147,7 +147,7 @@ describe('remembered sessions have a fixed lifetime', () => {
   it('a remembered session past its cap is refused by refresh and by /me', async () => {
     const cookies = await login(true);
     const session = await sessionFor(cookies.refresh);
-    await pool.query('UPDATE identity_sessions SET expires_at = ? WHERE id = ?', [
+    await pool.query('UPDATE sessions SET expires_at = ? WHERE id = ?', [
       new Date(Date.now() - 1000),
       session.id,
     ]);

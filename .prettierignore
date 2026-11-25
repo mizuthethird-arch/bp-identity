@@ -1,6 +1,9 @@
-node_modules
-dist
 coverage
+dist
+node_modules
+.pnpm-store
 pnpm-lock.yaml
-agents-brain
-test/contract/identity.yaml
+secrets
+.bp-platform
+.base
+.head
