@@ -1,0 +1,2 @@
+# Test fixture CSRF token from the monolith history, not a secret
+9c4f7cdf0f70cdf1e54f0617038f2f2a555bc59f:test/middleware/csrf.test.ts:generic-api-key:9
