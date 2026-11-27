@@ -7,7 +7,7 @@ import { createApp } from '../../src/app.js';
 import { parseEnv } from '../../src/config/env.js';
 import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
-import { runMigrations } from '../../src/db/migrate.js';
+import { runMigrations } from '../helpers/migrate.js';
 import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
 import { loginCsrf } from '../helpers/login-csrf.js';
 
@@ -38,11 +38,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await pool.query(
-    `DELETE FROM identity_device_tokens WHERE device_id IN
-    (SELECT id FROM identity_devices WHERE venue_id = ?)`,
+    `DELETE FROM device_tokens WHERE device_id IN
+    (SELECT id FROM devices WHERE venue_id = ?)`,
     [VENUE_ID],
   );
-  await pool.query(`DELETE FROM identity_devices WHERE venue_id = ?`, [VENUE_ID]);
+  await pool.query(`DELETE FROM devices WHERE venue_id = ?`, [VENUE_ID]);
   await clearLoginFixtures(pool);
   await pool.end();
 });
@@ -98,7 +98,7 @@ interface DeviceTokenRow extends RowDataPacket {
 async function deviceRowFor(token: string): Promise<DeviceTokenRow | undefined> {
   const [rows] = await pool.query<DeviceTokenRow[]>(
     `SELECT device_id, token_hash, remembered_staff_id, expires_at, remember_expires_at
-       FROM identity_device_tokens WHERE token_hash = ?`,
+       FROM device_tokens WHERE token_hash = ?`,
     [sha256(token)],
   );
   return rows[0];
@@ -142,7 +142,7 @@ describe('login with remember_device', () => {
     const row = await deviceRowFor(token);
     expect(row).toBeDefined();
     expect(row?.token_hash.equals(sha256(token))).toBe(true);
-    const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM identity_device_tokens');
+    const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM device_tokens');
     expect(JSON.stringify(rows)).not.toContain(token);
   });
 
@@ -189,17 +189,13 @@ describe('GET /api/v1/staff/auth/device', () => {
   it('returns 401 device_revoked once the device is revoked', async () => {
     const { token } = await loginRemembered();
     const row = await deviceRowFor(token);
-    await pool.query('UPDATE identity_devices SET revoked_at = NOW(3) WHERE id = ?', [
-      row?.device_id,
-    ]);
+    await pool.query('UPDATE devices SET revoked_at = NOW(3) WHERE id = ?', [row?.device_id]);
     try {
       const res = await request(makeApp()).get(DEVICE).set('Cookie', `${DEVICE_COOKIE}=${token}`);
       expect(res.status).toBe(401);
       expect(errorCode(res.body)).toBe('device_revoked');
     } finally {
-      await pool.query('UPDATE identity_devices SET revoked_at = NULL WHERE id = ?', [
-        row?.device_id,
-      ]);
+      await pool.query('UPDATE devices SET revoked_at = NULL WHERE id = ?', [row?.device_id]);
     }
   });
 
@@ -207,7 +203,7 @@ describe('GET /api/v1/staff/auth/device', () => {
     const { token } = await loginRemembered();
     const row = await deviceRowFor(token);
     await pool.query(
-      'UPDATE identity_device_tokens SET expires_at = NOW(3) - INTERVAL 1 DAY WHERE device_id = ?',
+      'UPDATE device_tokens SET expires_at = NOW(3) - INTERVAL 1 DAY WHERE device_id = ?',
       [row?.device_id],
     );
     const res = await request(makeApp()).get(DEVICE).set('Cookie', `${DEVICE_COOKIE}=${token}`);
@@ -218,10 +214,9 @@ describe('GET /api/v1/staff/auth/device', () => {
   it('returns 404 device_not_remembered once the remembered person is cleared', async () => {
     const { token } = await loginRemembered();
     const row = await deviceRowFor(token);
-    await pool.query(
-      'UPDATE identity_device_tokens SET remembered_staff_id = NULL WHERE device_id = ?',
-      [row?.device_id],
-    );
+    await pool.query('UPDATE device_tokens SET remembered_staff_id = NULL WHERE device_id = ?', [
+      row?.device_id,
+    ]);
     const res = await request(makeApp()).get(DEVICE).set('Cookie', `${DEVICE_COOKIE}=${token}`);
     expect(res.status).toBe(404);
     expect(errorCode(res.body)).toBe('device_not_remembered');
@@ -231,7 +226,7 @@ describe('GET /api/v1/staff/auth/device', () => {
     const { token } = await loginRemembered();
     const row = await deviceRowFor(token);
     const lockedUntil = new Date(Date.now() + 15 * 60 * 1000);
-    await pool.query('UPDATE identity_device_tokens SET pin_locked_until = ? WHERE device_id = ?', [
+    await pool.query('UPDATE device_tokens SET pin_locked_until = ? WHERE device_id = ?', [
       lockedUntil,
       row?.device_id,
     ]);
@@ -258,7 +253,7 @@ describe('GET /api/v1/staff/auth/device', () => {
     const { token } = await loginRemembered();
     const row = await deviceRowFor(token);
     await pool.query(
-      `UPDATE identity_device_tokens
+      `UPDATE device_tokens
           SET remember_expires_at = NOW(3) - INTERVAL 1 DAY, expires_at = NOW(3) + INTERVAL 30 DAY
         WHERE device_id = ?`,
       [row?.device_id],

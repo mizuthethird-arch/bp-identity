@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { parseEnv } from '../../src/config/env.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
-import { runMigrations } from '../../src/db/migrate.js';
+import { runMigrations } from '../helpers/migrate.js';
 import { createLogger } from '../../src/logger.js';
 import { createMemoryStore } from '../../src/middleware/rate-limit.js';
 import { clearLoginFixtures, seedLoginFixtures } from '../helpers/login-fixtures.js';
@@ -31,19 +31,19 @@ beforeAll(async () => {
   const subjects = [KNOWN, UNKNOWN].map((email) =>
     createHash('sha256').update(email).digest('hex'),
   );
-  await pool.query('DELETE FROM identity_auth_attempts WHERE subject_key IN (?)', [subjects]);
+  await pool.query('DELETE FROM auth_attempts WHERE subject_key IN (?)', [subjects]);
 });
 
 afterAll(async () => {
   await pool.query(
-    `DELETE FROM identity_magic_link_codes WHERE magic_link_id IN
-    (SELECT id FROM identity_magic_links WHERE user_id IN (SELECT id FROM identity_users WHERE email LIKE '%@example.com'))`,
+    `DELETE FROM magic_link_codes WHERE magic_link_id IN
+    (SELECT id FROM magic_links WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@example.com'))`,
   );
   await pool.query(
-    `DELETE FROM identity_magic_links WHERE user_id IN (SELECT id FROM identity_users WHERE email LIKE '%@example.com')`,
+    `DELETE FROM magic_links WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@example.com')`,
   );
   await pool.query(
-    `DELETE FROM identity_password_resets WHERE user_id IN (SELECT id FROM identity_users WHERE email LIKE '%@example.com')`,
+    `DELETE FROM password_resets WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@example.com')`,
   );
   await clearLoginFixtures(pool);
   await pool.end();

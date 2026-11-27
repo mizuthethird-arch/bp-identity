@@ -7,7 +7,7 @@ import { createApp } from '../../src/app.js';
 import { parseEnv } from '../../src/config/env.js';
 import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
-import { runMigrations } from '../../src/db/migrate.js';
+import { runMigrations } from '../helpers/migrate.js';
 import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
 import { loginCsrf } from '../helpers/login-csrf.js';
 
@@ -39,11 +39,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await pool.query(
-    `DELETE FROM identity_device_tokens WHERE device_id IN
-    (SELECT id FROM identity_devices WHERE venue_id = ?)`,
+    `DELETE FROM device_tokens WHERE device_id IN
+    (SELECT id FROM devices WHERE venue_id = ?)`,
     [VENUE_ID],
   );
-  await pool.query(`DELETE FROM identity_devices WHERE venue_id = ?`, [VENUE_ID]);
+  await pool.query(`DELETE FROM devices WHERE venue_id = ?`, [VENUE_ID]);
   await clearLoginFixtures(pool);
   await pool.end();
 });
@@ -84,7 +84,7 @@ async function rememberDevice(): Promise<string> {
 
 async function deviceIdOf(token: string): Promise<string> {
   const [rows] = await pool.query<RowDataPacket[]>(
-    'SELECT device_id FROM identity_device_tokens WHERE token_hash = ? OR prev_token_hash = ?',
+    'SELECT device_id FROM device_tokens WHERE token_hash = ? OR prev_token_hash = ?',
     [sha256(token), sha256(token)],
   );
   return String(rows[0]?.device_id);
@@ -92,7 +92,7 @@ async function deviceIdOf(token: string): Promise<string> {
 
 async function activeSessionsOn(deviceId: string): Promise<number> {
   const [rows] = await pool.query<RowDataPacket[]>(
-    'SELECT COUNT(*) AS n FROM identity_sessions WHERE device_id = ? AND revoked_at IS NULL',
+    'SELECT COUNT(*) AS n FROM sessions WHERE device_id = ? AND revoked_at IS NULL',
     [deviceId],
   );
   return Number(rows[0]?.n ?? 0);

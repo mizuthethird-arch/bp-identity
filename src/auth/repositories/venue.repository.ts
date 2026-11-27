@@ -12,10 +12,9 @@ interface VenueRow extends RowDataPacket {
 }
 
 export async function findVenueById(pool: DbPool, id: string): Promise<VenueRecord | null> {
-  const [rows] = await pool.query<VenueRow[]>(
-    `SELECT id, name FROM venue_venues WHERE id = ? LIMIT 1`,
-    [id],
-  );
+  const [rows] = await pool.query<VenueRow[]>(`SELECT id, name FROM venues WHERE id = ? LIMIT 1`, [
+    id,
+  ]);
 
   const row = rows[0];
   return row ? { id: row.id, name: row.name } : null;

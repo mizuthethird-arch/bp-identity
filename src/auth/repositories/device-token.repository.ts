@@ -51,7 +51,7 @@ export async function insertDevice(
   device: { id: string; venueId: string; kind: DeviceKind; at: Date },
 ): Promise<void> {
   await pool.execute(
-    `INSERT INTO identity_devices (id, venue_id, kind, created_at, last_seen_at)
+    `INSERT INTO devices (id, venue_id, kind, created_at, last_seen_at)
      VALUES (?, ?, ?, ?, ?)`,
     [device.id, device.venueId, device.kind, device.at, device.at],
   );
@@ -59,7 +59,7 @@ export async function insertDevice(
 
 export async function insertDeviceToken(pool: DbPool, token: NewDeviceToken): Promise<void> {
   await pool.execute(
-    `INSERT INTO identity_device_tokens
+    `INSERT INTO device_tokens
        (device_id, token_hash, expires_at, remember_expires_at, remembered_staff_id)
      VALUES (?, ?, ?, ?, ?)`,
     [
@@ -88,7 +88,7 @@ export async function rotateDeviceToken(
   },
 ): Promise<boolean> {
   const [result] = await pool.execute<ResultSetHeader>(
-    `UPDATE identity_device_tokens
+    `UPDATE device_tokens
         SET prev_token_hash = token_hash,
             prev_valid_until = ?,
             token_hash = ?,
@@ -122,10 +122,10 @@ export async function findDeviceTokenByHash(
             t.expires_at, t.remember_expires_at, t.remembered_staff_id, t.pin_locked_until,
             sm.display_name AS staff_display_name, sm.is_active AS staff_active,
             u.email AS staff_email
-       FROM identity_device_tokens t
-       JOIN identity_devices d ON d.id = t.device_id
-       LEFT JOIN identity_staff_members sm ON sm.id = t.remembered_staff_id
-       LEFT JOIN identity_users u ON u.id = sm.user_id
+       FROM device_tokens t
+       JOIN devices d ON d.id = t.device_id
+       LEFT JOIN staff_members sm ON sm.id = t.remembered_staff_id
+       LEFT JOIN users u ON u.id = sm.user_id
       WHERE t.token_hash = ?
          OR (t.prev_token_hash = ? AND t.prev_valid_until > ?)
       LIMIT 1`,
@@ -163,13 +163,13 @@ export async function recordDevicePinFailure(
   input: { deviceId: string; maxAttempts: number; lockUntil: Date },
 ): Promise<{ failures: number; locked: boolean }> {
   await pool.execute(
-    `UPDATE identity_device_tokens
+    `UPDATE device_tokens
         SET pin_failed_count = pin_failed_count + 1
       WHERE device_id = ?`,
     [input.deviceId],
   );
   const [rows] = await pool.execute<PinCountRow[]>(
-    'SELECT pin_failed_count FROM identity_device_tokens WHERE device_id = ?',
+    'SELECT pin_failed_count FROM device_tokens WHERE device_id = ?',
     [input.deviceId],
   );
   // The row exists: it was just updated above.
@@ -179,7 +179,7 @@ export async function recordDevicePinFailure(
   }
 
   await pool.execute(
-    `UPDATE identity_device_tokens
+    `UPDATE device_tokens
         SET pin_failed_count = 0, pin_locked_until = ?
       WHERE device_id = ?`,
     [input.lockUntil, input.deviceId],
@@ -189,7 +189,7 @@ export async function recordDevicePinFailure(
 
 export async function resetDevicePinFailures(pool: Db, deviceId: string): Promise<void> {
   await pool.execute(
-    `UPDATE identity_device_tokens
+    `UPDATE device_tokens
         SET pin_failed_count = 0, pin_locked_until = NULL
       WHERE device_id = ?`,
     [deviceId],

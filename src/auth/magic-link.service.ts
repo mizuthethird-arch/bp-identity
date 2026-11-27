@@ -126,7 +126,7 @@ function normaliseEmail(email: string): string {
  * Staff sign-in by one-time six-digit code sent by email. The database keeps a keyed
  * HMAC of the code and a SHA-256 of the link token. No email carries the link token
  * any more, so only the code signs people in. Attempts are counted in
- * identity_auth_attempts with kind 'magic_link'.
+ * auth_attempts with kind 'magic_link'.
  */
 export function createMagicLinkService(deps: MagicLinkServiceDeps): MagicLinkService {
   const { pool, mailer, sessions, devices } = deps;

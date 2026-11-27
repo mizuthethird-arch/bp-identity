@@ -28,7 +28,7 @@ export interface StaffTokenConfig {
 export interface StaffAccessClaims {
   /** user id */
   sub: string;
-  /** session id (identity_sessions.id) */
+  /** session id (sessions.id) */
   sid: string;
   /** staff_member id */
   stf: string;

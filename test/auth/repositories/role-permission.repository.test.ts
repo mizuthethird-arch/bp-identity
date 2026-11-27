@@ -28,7 +28,7 @@ describe('findPermissionsByRoleId', () => {
     expect(execute).not.toHaveBeenCalled();
     const [sql, params] = query.mock.calls[0] as [string, unknown[]];
     expect(sql).toContain('SELECT permission');
-    expect(sql).toContain('FROM identity_role_permissions');
+    expect(sql).toContain('FROM role_permissions');
     expect(sql).toContain('WHERE role_id = ?');
     expect(sql).toContain('ORDER BY permission');
     expect(params).toEqual([ROLE_ID]);
@@ -56,15 +56,15 @@ describe('findPermissionsByRoleId', () => {
 });
 
 describe('findPermissionsByRoleKey', () => {
-  it('joins identity_roles and filters on the role name', async () => {
+  it('joins roles and filters on the role name', async () => {
     const query = vi.fn().mockResolvedValue([[row('audit.view')], []]);
     const execute = vi.fn();
 
     const result = await findPermissionsByRoleKey(makeFakePool(query, execute), 'owner');
 
     const [sql, params] = query.mock.calls[0] as [string, unknown[]];
-    expect(sql).toContain('FROM identity_role_permissions rp');
-    expect(sql).toContain('JOIN identity_roles r ON r.id = rp.role_id');
+    expect(sql).toContain('FROM role_permissions rp');
+    expect(sql).toContain('JOIN roles r ON r.id = rp.role_id');
     expect(sql).toContain('WHERE r.`key` = ?');
     expect(sql).toContain('ORDER BY rp.permission');
     expect(params).toEqual(['owner']);
@@ -112,7 +112,7 @@ describe('removePermissionFromRole', () => {
     expect(removed).toBe(true);
     expect(query).not.toHaveBeenCalled();
     const [sql, params] = execute.mock.calls[0] as [string, unknown[]];
-    expect(sql).toContain('DELETE FROM identity_role_permissions');
+    expect(sql).toContain('DELETE FROM role_permissions');
     expect(sql).toContain('WHERE role_id = ? AND permission = ?');
     expect(sql).not.toContain(ROLE_ID);
     expect(sql).not.toContain('payments.refund');

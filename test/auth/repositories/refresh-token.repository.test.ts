@@ -32,7 +32,7 @@ describe('insertRefreshToken', () => {
     expect(execute).toHaveBeenCalledTimes(1);
     expect(query).not.toHaveBeenCalled();
     const [sql, params] = execute.mock.calls[0] as [string, unknown[]];
-    expect(sql).toContain('INSERT INTO identity_refresh_tokens');
+    expect(sql).toContain('INSERT INTO refresh_tokens');
     expect(sql).toContain('VALUES (?, ?, ?, ?, ?, ?)');
     expect(sql).not.toContain(baseToken.tokenHash.toString('hex'));
     expect(params).toEqual([
@@ -70,7 +70,7 @@ describe('findRefreshTokenByHash', () => {
 
     expect(execute).not.toHaveBeenCalled();
     const [sql, params] = query.mock.calls[0] as [string, unknown[]];
-    expect(sql).toContain('FROM identity_refresh_tokens');
+    expect(sql).toContain('FROM refresh_tokens');
     expect(sql).toContain('WHERE token_hash = ?');
     expect(sql).toContain('LIMIT 1');
     expect(params).toEqual([baseToken.tokenHash]);
@@ -148,7 +148,7 @@ describe('markRefreshTokenUsed', () => {
     ).resolves.toBe(true);
 
     const [sql, params] = execute.mock.calls[0] as [string, unknown[]];
-    expect(sql).toContain('UPDATE identity_refresh_tokens');
+    expect(sql).toContain('UPDATE refresh_tokens');
     expect(sql).toContain('SET used_at = ?, replaced_by = ?');
     expect(sql).toContain('WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL');
     expect(params).toEqual([at, replacedBy, baseToken.id]);

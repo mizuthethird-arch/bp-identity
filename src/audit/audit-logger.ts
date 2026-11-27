@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { createOutbox } from '@barpraza/service-kit';
+import type { PoolConnection } from 'mysql2/promise';
 import type { AppLogger } from '../logger.js';
 import type { Db } from '../db/transaction.js';
 import { currentRequestScope } from './request-scope.js';
@@ -22,8 +23,8 @@ export type AuditEvent =
   | { type: 'venue.resume'; venueId: string; staffId: string };
 
 /**
- * Writes one audit row. Pass the connection of the transaction that holds the change, so the
- * row commits or rolls back with it. A failed insert rejects, and the caller's transaction
+ * Writes one audit entry to the outbox. Pass the connection of the transaction that holds the change, so the
+ * entry commits or rolls back with it. A failed insert rejects, and the caller's transaction
  * rolls back with it.
  */
 export interface AuditLogger {
@@ -170,29 +171,27 @@ function rowOf(event: AuditEvent): AuditRow {
   }
 }
 
-export function createAuditLogger(logger: AppLogger): AuditLogger {
+/** Writes each audit event as an audit.entry message in the identity outbox; bp-ops stores it. Events without a venue use venueId. */
+export function createAuditLogger(logger: AppLogger, venueId: string): AuditLogger {
   return {
     async record(event: AuditEvent, db: Db): Promise<void> {
       const { level, details } = toEntry(event);
       const row = rowOf(event);
       const scope = currentRequestScope();
 
-      await db.execute(
-        `INSERT INTO ops_audit_log
-           (id, venue_id, actor_kind, actor_id, action, entity, entity_id, data, ip_hash, request_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          randomUUID(),
-          row.venueId,
-          row.actorKind,
-          row.actorId,
-          event.type,
-          row.entity,
-          row.entityId,
-          JSON.stringify(details),
-          scope.ipHash,
-          scope.requestId,
-        ],
+      await createOutbox({ producer: 'identity', venueId: row.venueId ?? venueId }).enqueue(
+        db as PoolConnection,
+        'audit.entry',
+        {
+          actor_kind: row.actorKind,
+          actor_id: row.actorId,
+          action: event.type,
+          entity: row.entity,
+          entity_id: row.entityId,
+          data: details,
+          ip_hash: scope.ipHash?.toString('hex') ?? null,
+          request_id: scope.requestId,
+        },
       );
 
       // Logged only after the row is written, so a rolled-back change leaves no log line.

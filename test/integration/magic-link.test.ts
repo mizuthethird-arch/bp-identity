@@ -7,7 +7,7 @@ import { createApp } from '../../src/app.js';
 import { parseEnv } from '../../src/config/env.js';
 import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
-import { runMigrations } from '../../src/db/migrate.js';
+import { runMigrations } from '../helpers/migrate.js';
 import type { Mailer, MailMessage } from '../../src/mail/mailer.js';
 import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
 
@@ -56,25 +56,25 @@ beforeEach(async () => {
   mailer.sent.length = 0;
   logLines.length = 0;
   // Per-email and per-IP counters are rows here; clear them so each test starts fresh.
-  await pool.query("DELETE FROM identity_auth_attempts WHERE kind = 'magic_link'");
+  await pool.query("DELETE FROM auth_attempts WHERE kind = 'magic_link'");
 });
 
 afterAll(async () => {
   await pool.query(
-    `DELETE FROM identity_magic_link_codes WHERE magic_link_id IN
-    (SELECT id FROM identity_magic_links WHERE user_id IN
-      (SELECT id FROM identity_users WHERE email LIKE '%@example.com'))`,
+    `DELETE FROM magic_link_codes WHERE magic_link_id IN
+    (SELECT id FROM magic_links WHERE user_id IN
+      (SELECT id FROM users WHERE email LIKE '%@example.com'))`,
   );
   await pool.query(
-    `DELETE FROM identity_magic_links WHERE user_id IN
-    (SELECT id FROM identity_users WHERE email LIKE '%@example.com')`,
+    `DELETE FROM magic_links WHERE user_id IN
+    (SELECT id FROM users WHERE email LIKE '%@example.com')`,
   );
   await pool.query(
-    `DELETE FROM identity_device_tokens WHERE device_id IN
-    (SELECT id FROM identity_devices WHERE venue_id = ?)`,
+    `DELETE FROM device_tokens WHERE device_id IN
+    (SELECT id FROM devices WHERE venue_id = ?)`,
     [VENUE_ID],
   );
-  await pool.query(`DELETE FROM identity_devices WHERE venue_id = ?`, [VENUE_ID]);
+  await pool.query(`DELETE FROM devices WHERE venue_id = ?`, [VENUE_ID]);
   await clearLoginFixtures(pool);
   await pool.end();
 });
@@ -111,7 +111,7 @@ function sha256(value: string): Buffer {
 /** Simulates the 2-minute cooldown passing for one email, so a second request is allowed. */
 async function passCooldown(email: string): Promise<void> {
   await pool.query(
-    "DELETE FROM identity_auth_attempts WHERE kind = 'magic_link' AND outcome = 'requested' AND subject_key = ?",
+    "DELETE FROM auth_attempts WHERE kind = 'magic_link' AND outcome = 'requested' AND subject_key = ?",
     [createHash('sha256').update(email, 'utf8').digest('hex')],
   );
 }
@@ -175,13 +175,10 @@ async function insertLink(
   token: string,
   options: { expiresAt?: Date; usedAt?: Date | null; rememberDevice?: boolean } = {},
 ): Promise<void> {
-  const [rows] = await pool.query<RowDataPacket[]>(
-    'SELECT id FROM identity_users WHERE email = ?',
-    [email],
-  );
+  const [rows] = await pool.query<RowDataPacket[]>('SELECT id FROM users WHERE email = ?', [email]);
   const userId = String(rows[0]?.id);
   await pool.query(
-    `INSERT INTO identity_magic_links
+    `INSERT INTO magic_links
        (id, user_id, token_hash, remember_device, expires_at, used_at, created_at)
      VALUES (?, ?, ?, ?, ?, ?, NOW(3))`,
     [
@@ -252,7 +249,7 @@ describe('POST /api/v1/staff/auth/magic-link (request)', () => {
 
   it('allows a new request for the same email once 30 seconds have passed', async () => {
     await pool.query(
-      `INSERT INTO identity_auth_attempts (id, kind, subject_key, ip_hash, outcome, created_at)
+      `INSERT INTO auth_attempts (id, kind, subject_key, ip_hash, outcome, created_at)
        VALUES (UUID(), 'magic_link', ?, NULL, 'requested', NOW(3) - INTERVAL 40 SECOND)`,
       [createHash('sha256').update(CUSTOMER, 'utf8').digest('hex')],
     );
@@ -401,7 +398,7 @@ describe('POST /api/v1/staff/auth/magic-link/verify', () => {
   it('records each verify attempt as a magic_link row in auth_attempts', async () => {
     await verify(randomBytes(32).toString('base64url'));
     const [rows] = await pool.query<RowDataPacket[]>(
-      "SELECT COUNT(*) AS n FROM identity_auth_attempts WHERE kind = 'magic_link'",
+      "SELECT COUNT(*) AS n FROM auth_attempts WHERE kind = 'magic_link'",
     );
     expect(Number(rows[0]?.n)).toBeGreaterThan(0);
   });

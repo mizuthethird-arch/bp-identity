@@ -38,7 +38,7 @@ export async function findActiveUserByEmail(
 ): Promise<UserRecord | null> {
   const [rows] = await pool.query<UserRow[]>(
     `SELECT id, email, password_hash, display_name, is_locked
-       FROM identity_users
+       FROM users
       WHERE email = ? AND deleted_at IS NULL
       LIMIT 1`,
     [email],
@@ -51,7 +51,7 @@ export async function findActiveUserByEmail(
 export async function findUserById(pool: DbPool, id: string): Promise<UserRecord | null> {
   const [rows] = await pool.query<UserRow[]>(
     `SELECT id, email, password_hash, display_name, is_locked
-       FROM identity_users
+       FROM users
       WHERE id = ? AND deleted_at IS NULL
       LIMIT 1`,
     [id],
@@ -63,7 +63,7 @@ export async function findUserById(pool: DbPool, id: string): Promise<UserRecord
 
 export async function markLastLogin(db: Db, userId: string, at: Date): Promise<void> {
   await db.execute(
-    `UPDATE identity_users
+    `UPDATE users
         SET last_login_at = ?
       WHERE id = ?`,
     [at, userId],

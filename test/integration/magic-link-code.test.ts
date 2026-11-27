@@ -7,7 +7,7 @@ import { createApp } from '../../src/app.js';
 import { parseEnv } from '../../src/config/env.js';
 import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
-import { runMigrations } from '../../src/db/migrate.js';
+import { runMigrations } from '../helpers/migrate.js';
 import type { Mailer, MailMessage } from '../../src/mail/mailer.js';
 import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
 
@@ -52,25 +52,25 @@ beforeAll(async () => {
 beforeEach(async () => {
   mailer.sent.length = 0;
   logLines.length = 0;
-  await pool.query("DELETE FROM identity_auth_attempts WHERE kind = 'magic_link'");
+  await pool.query("DELETE FROM auth_attempts WHERE kind = 'magic_link'");
 });
 
 afterAll(async () => {
   await pool.query(
-    `DELETE FROM identity_magic_link_codes WHERE magic_link_id IN
-    (SELECT id FROM identity_magic_links WHERE user_id IN
-      (SELECT id FROM identity_users WHERE email LIKE '%@example.com'))`,
+    `DELETE FROM magic_link_codes WHERE magic_link_id IN
+    (SELECT id FROM magic_links WHERE user_id IN
+      (SELECT id FROM users WHERE email LIKE '%@example.com'))`,
   );
   await pool.query(
-    `DELETE FROM identity_magic_links WHERE user_id IN
-    (SELECT id FROM identity_users WHERE email LIKE '%@example.com')`,
+    `DELETE FROM magic_links WHERE user_id IN
+    (SELECT id FROM users WHERE email LIKE '%@example.com')`,
   );
   await pool.query(
-    `DELETE FROM identity_device_tokens WHERE device_id IN
-    (SELECT id FROM identity_devices WHERE venue_id = ?)`,
+    `DELETE FROM device_tokens WHERE device_id IN
+    (SELECT id FROM devices WHERE venue_id = ?)`,
     [VENUE_ID],
   );
-  await pool.query(`DELETE FROM identity_devices WHERE venue_id = ?`, [VENUE_ID]);
+  await pool.query(`DELETE FROM devices WHERE venue_id = ?`, [VENUE_ID]);
   await clearLoginFixtures(pool);
   await pool.end();
 });
@@ -98,7 +98,7 @@ function errorCode(body: unknown): string | undefined {
 /** Simulates the 2-minute cooldown passing for one email, so a second request is allowed. */
 async function passCooldown(email: string): Promise<void> {
   await pool.query(
-    "DELETE FROM identity_auth_attempts WHERE kind = 'magic_link' AND outcome = 'requested' AND subject_key = ?",
+    "DELETE FROM auth_attempts WHERE kind = 'magic_link' AND outcome = 'requested' AND subject_key = ?",
     [createHash('sha256').update(email, 'utf8').digest('hex')],
   );
 }
@@ -151,9 +151,9 @@ describe('the 6-digit code in the magic-link email', () => {
     expect(cells.map((m) => m[1]).join('')).toBe(code);
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT c.code_hash FROM identity_magic_link_codes c
-         JOIN identity_magic_links l ON l.id = c.magic_link_id
-         JOIN identity_users u ON u.id = l.user_id
+      `SELECT c.code_hash FROM magic_link_codes c
+         JOIN magic_links l ON l.id = c.magic_link_id
+         JOIN users u ON u.id = l.user_id
         WHERE u.email = ? AND l.used_at IS NULL`,
       [ENCARGADO],
     );
@@ -281,19 +281,16 @@ async function insertLinkWithCode(
   code: string,
   expiresAt: Date = new Date(Date.now() + 15 * 60 * 1000),
 ): Promise<void> {
-  const [rows] = await pool.query<RowDataPacket[]>(
-    'SELECT id FROM identity_users WHERE email = ?',
-    [email],
-  );
+  const [rows] = await pool.query<RowDataPacket[]>('SELECT id FROM users WHERE email = ?', [email]);
   const userId = String(rows[0]?.id);
   const linkId = randomUUID();
   await pool.query(
-    `INSERT INTO identity_magic_links (id, user_id, token_hash, remember_device, expires_at, created_at)
+    `INSERT INTO magic_links (id, user_id, token_hash, remember_device, expires_at, created_at)
      VALUES (?, ?, ?, 0, ?, NOW(3))`,
     [linkId, userId, randomBytes(32), expiresAt],
   );
   await pool.query(
-    `INSERT INTO identity_magic_link_codes (magic_link_id, code_hash, created_at)
+    `INSERT INTO magic_link_codes (magic_link_id, code_hash, created_at)
      VALUES (?, ?, NOW(3))`,
     [linkId, createHmac('sha256', env.MAGIC_LINK_CODE_PEPPER).update(code).digest()],
   );

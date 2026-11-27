@@ -7,7 +7,7 @@ import { createApp } from '../../src/app.js';
 import { parseEnv } from '../../src/config/env.js';
 import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
-import { runMigrations } from '../../src/db/migrate.js';
+import { runMigrations } from '../helpers/migrate.js';
 import type { Mailer, MailMessage } from '../../src/mail/mailer.js';
 import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
 import { loginCsrf } from '../helpers/login-csrf.js';
@@ -55,25 +55,25 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   mailer.sent.length = 0;
-  await pool.query("DELETE FROM identity_auth_attempts WHERE kind = 'magic_link'");
+  await pool.query("DELETE FROM auth_attempts WHERE kind = 'magic_link'");
 });
 
 afterAll(async () => {
   await pool.query(
-    `DELETE FROM identity_magic_link_codes WHERE magic_link_id IN
-    (SELECT id FROM identity_magic_links WHERE user_id IN
-      (SELECT id FROM identity_users WHERE email LIKE '%@example.com'))`,
+    `DELETE FROM magic_link_codes WHERE magic_link_id IN
+    (SELECT id FROM magic_links WHERE user_id IN
+      (SELECT id FROM users WHERE email LIKE '%@example.com'))`,
   );
   await pool.query(
-    `DELETE FROM identity_magic_links WHERE user_id IN
-    (SELECT id FROM identity_users WHERE email LIKE '%@example.com')`,
+    `DELETE FROM magic_links WHERE user_id IN
+    (SELECT id FROM users WHERE email LIKE '%@example.com')`,
   );
   await pool.query(
-    `DELETE FROM identity_device_tokens WHERE device_id IN
-    (SELECT id FROM identity_devices WHERE venue_id = ?)`,
+    `DELETE FROM device_tokens WHERE device_id IN
+    (SELECT id FROM devices WHERE venue_id = ?)`,
     [VENUE_ID],
   );
-  await pool.query(`DELETE FROM identity_devices WHERE venue_id = ?`, [VENUE_ID]);
+  await pool.query(`DELETE FROM devices WHERE venue_id = ?`, [VENUE_ID]);
   await clearLoginFixtures(pool);
   await pool.end();
 });
@@ -173,12 +173,9 @@ async function passwordLogin(email: string): Promise<request.Response> {
 }
 
 async function insertLink(email: string, token: string): Promise<void> {
-  const [rows] = await pool.query<RowDataPacket[]>(
-    'SELECT id FROM identity_users WHERE email = ?',
-    [email],
-  );
+  const [rows] = await pool.query<RowDataPacket[]>('SELECT id FROM users WHERE email = ?', [email]);
   await pool.query(
-    `INSERT INTO identity_magic_links
+    `INSERT INTO magic_links
        (id, user_id, token_hash, remember_device, expires_at, created_at)
      VALUES (?, ?, ?, 0, ?, NOW(3))`,
     [randomUUID(), String(rows[0]?.id), sha256(token), new Date(Date.now() + 15 * 60 * 1000)],
@@ -240,7 +237,7 @@ describe('a magic-link sign-in ends in the same staff session as a password sign
     const stf = jwtClaims(cookieValue(setCookies(link), 'bp_s_at') ?? '')['stf'];
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      'SELECT staff_id, auth_method, surface FROM identity_sessions WHERE id = ?',
+      'SELECT staff_id, auth_method, surface FROM sessions WHERE id = ?',
       [sid],
     );
     expect(rows[0]).toMatchObject({ staff_id: stf, auth_method: 'magic_link', surface: 'panel' });
@@ -288,9 +285,9 @@ describe('a verify that does not sign in never sets cookies', () => {
       async (): Promise<request.Response> => {
         const token = randomBytes(32).toString('base64url');
         await pool.query(
-          `INSERT INTO identity_magic_links
+          `INSERT INTO magic_links
              (id, user_id, token_hash, remember_device, expires_at, created_at)
-           VALUES (?, (SELECT id FROM identity_users WHERE email = ?), ?, 0, ?, NOW(3))`,
+           VALUES (?, (SELECT id FROM users WHERE email = ?), ?, 0, ?, NOW(3))`,
           [randomUUID(), ENCARGADO, sha256(token), new Date(Date.now() - 1000)],
         );
         return verifyWithToken(token);
@@ -327,7 +324,7 @@ describe('a verify that does not sign in never sets cookies', () => {
     expect(errorCode(res.body)).toBe('no_panel_access');
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      'SELECT used_at FROM identity_magic_links WHERE token_hash = ?',
+      'SELECT used_at FROM magic_links WHERE token_hash = ?',
       [sha256(token)],
     );
     expect(rows[0]?.['used_at']).toBeNull();

@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Bar Praza Identity API
   version: 0.1.0
-  description: "HTTP contract of the identity service. Errors use { error: { code, message } } with lowercase codes. Money is integer euro cents. x-access is one of pub, auth, admin:<permission>, hook, sys."
+  description: 'HTTP contract of the identity service. Errors use { error: { code, message } } with lowercase codes. Money is integer euro cents. x-access is one of pub, auth, admin:<permission>, hook, sys.'
 servers:
   - url: /api/v1
 paths:
@@ -19,9 +19,9 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/LoginRequest"
+              $ref: '#/components/schemas/LoginRequest'
       responses:
-        "200":
+        '200':
           description: Logged in. Sets bp_s_at, bp_s_rt and bp_csrf cookies.
           headers:
             Cache-Control:
@@ -35,17 +35,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/StaffSessionResponse"
-        "400":
-          $ref: "#/components/responses/ValidationError"
-        "401":
-          $ref: "#/components/responses/InvalidCredentials"
-        "403":
-          $ref: "#/components/responses/NoPanelAccess"
-        "423":
-          $ref: "#/components/responses/Locked"
-        "429":
-          $ref: "#/components/responses/RateLimited"
+                $ref: '#/components/schemas/StaffSessionResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '403':
+          $ref: '#/components/responses/NoPanelAccess'
+        '423':
+          $ref: '#/components/responses/Locked'
+        '429':
+          $ref: '#/components/responses/RateLimited'
       x-access: pub
   /staff/auth/csrf:
     get:
@@ -54,7 +54,7 @@ paths:
       tags:
         - staff-auth
       responses:
-        "204":
+        '204':
           description: Sets the bp_csrf cookie. No body.
           headers:
             Set-Cookie:
@@ -81,16 +81,16 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/MagicLinkRequest"
+              $ref: '#/components/schemas/MagicLinkRequest'
       responses:
-        "202":
+        '202':
           description: Request accepted. No body.
-        "400":
-          $ref: "#/components/responses/ValidationError"
-        "403":
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '403':
           description: Missing or mismatched CSRF header.
-        "429":
-          $ref: "#/components/responses/RateLimited"
+        '429':
+          $ref: '#/components/responses/RateLimited'
       x-access: pub
   /staff/auth/magic-link/verify:
     post:
@@ -110,9 +110,9 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/MagicLinkVerify"
+              $ref: '#/components/schemas/MagicLinkVerify'
       responses:
-        "200":
+        '200':
           description: Signed in. Sets session cookies.
           headers:
             Cache-Control:
@@ -128,14 +128,14 @@ paths:
               schema:
                 type: object
                 description: Same body as GET /staff/auth/me.
-        "400":
+        '400':
           description: Unknown or malformed token (code invalid_link). Wrong code (code invalid_code), with attempts_left inside the error object. Malformed body (validation_error).
-        "403":
-          $ref: "#/components/responses/NoPanelAccess"
-        "410":
+        '403':
+          $ref: '#/components/responses/NoPanelAccess'
+        '410':
           description: Link or code expired, used, or locked after five wrong codes (code link_expired).
-        "429":
-          $ref: "#/components/responses/RateLimited"
+        '429':
+          $ref: '#/components/responses/RateLimited'
       x-access: pub
   /staff/auth/password/forgot:
     post:
@@ -156,16 +156,16 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/PasswordForgot"
+              $ref: '#/components/schemas/PasswordForgot'
       responses:
-        "202":
+        '202':
           description: Request accepted. No body.
-        "400":
-          $ref: "#/components/responses/ValidationError"
-        "403":
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '403':
           description: Missing or mismatched CSRF header.
-        "429":
-          $ref: "#/components/responses/RateLimited"
+        '429':
+          $ref: '#/components/responses/RateLimited'
       x-access: pub
   /staff/auth/password/reset:
     post:
@@ -189,36 +189,36 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/PasswordReset"
+              $ref: '#/components/schemas/PasswordReset'
       responses:
-        "204":
+        '204':
           description: Password changed. No body and no Set-Cookie.
-        "400":
+        '400':
           description: The link is not valid (invalid_link), or the body is malformed.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "403":
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
           description: The staff membership is no longer active (no_panel_access).
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "410":
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '410':
           description: The link was used, expired, or replaced by a newer one (link_expired).
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "422":
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
           description: The new password breaks the rules (weak_password). Lists the reasons.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/WeakPasswordError"
-        "429":
-          $ref: "#/components/responses/RateLimited"
+                $ref: '#/components/schemas/WeakPasswordError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
       x-access: pub
   /staff/auth/pin:
     post:
@@ -233,9 +233,9 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/PinRequest"
+              $ref: '#/components/schemas/PinRequest'
       responses:
-        "200":
+        '200':
           description: PIN accepted. Sets bp_s_at and bp_s_rt cookies.
           headers:
             Cache-Control:
@@ -245,17 +245,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/StaffSessionResponse"
-        "400":
-          $ref: "#/components/responses/ValidationError"
-        "401":
-          $ref: "#/components/responses/WrongPin"
-        "403":
-          $ref: "#/components/responses/CsrfError"
-        "423":
-          $ref: "#/components/responses/Locked"
-        "429":
-          $ref: "#/components/responses/RateLimited"
+                $ref: '#/components/schemas/StaffSessionResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/WrongPin'
+        '403':
+          $ref: '#/components/responses/CsrfError'
+        '423':
+          $ref: '#/components/responses/Locked'
+        '429':
+          $ref: '#/components/responses/RateLimited'
       x-access: pub
   /staff/auth/switch:
     post:
@@ -271,9 +271,9 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/PinRequest"
+              $ref: '#/components/schemas/PinRequest'
       responses:
-        "200":
+        '200':
           description: Switched. Rotates bp_s_at and bp_s_rt cookies.
           headers:
             Cache-Control:
@@ -283,17 +283,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/StaffSessionResponse"
-        "400":
-          $ref: "#/components/responses/ValidationError"
-        "401":
-          $ref: "#/components/responses/SessionExpired"
-        "403":
-          $ref: "#/components/responses/CsrfError"
-        "423":
-          $ref: "#/components/responses/Locked"
-        "429":
-          $ref: "#/components/responses/RateLimited"
+                $ref: '#/components/schemas/StaffSessionResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/SessionExpired'
+        '403':
+          $ref: '#/components/responses/CsrfError'
+        '423':
+          $ref: '#/components/responses/Locked'
+        '429':
+          $ref: '#/components/responses/RateLimited'
       x-access: pub
   /staff/auth/me:
     get:
@@ -304,7 +304,7 @@ paths:
       security:
         - staffAccessCookie: []
       responses:
-        "200":
+        '200':
           description: Current staff member. role is the key (owner | floor | kitchen), role_name the display name, display_name the person, permissions every granted key. has_pin says whether a PIN is set, so the client knows when to ask for one.
           headers:
             Cache-Control:
@@ -315,11 +315,11 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/StaffSessionResponse"
-        "401":
-          $ref: "#/components/responses/SessionExpired"
-        "403":
-          $ref: "#/components/responses/NoPanelAccess"
+                $ref: '#/components/schemas/StaffSessionResponse'
+        '401':
+          $ref: '#/components/responses/SessionExpired'
+        '403':
+          $ref: '#/components/responses/NoPanelAccess'
       x-access: auth
   /staff/auth/refresh:
     post:
@@ -331,19 +331,19 @@ paths:
         - staffRefreshCookie: []
           csrfHeader: []
       responses:
-        "204":
+        '204':
           description: Rotated. Sets new bp_s_at and bp_s_rt cookies. No body, the client reads the session with GET /staff/auth/me.
           headers:
             Cache-Control:
               schema:
                 type: string
                 const: no-store
-        "401":
-          $ref: "#/components/responses/RefreshReuse"
-        "403":
-          $ref: "#/components/responses/CsrfError"
-        "429":
-          $ref: "#/components/responses/RateLimited"
+        '401':
+          $ref: '#/components/responses/RefreshReuse'
+        '403':
+          $ref: '#/components/responses/CsrfError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
       x-access: auth
   /staff/auth/logout:
     post:
@@ -363,12 +363,12 @@ paths:
             type: boolean
             default: false
       responses:
-        "204":
+        '204':
           description: Logged out. Clears bp_s_at, bp_s_rt and bp_csrf cookies.
-        "401":
-          $ref: "#/components/responses/SessionExpired"
-        "403":
-          $ref: "#/components/responses/CsrfError"
+        '401':
+          $ref: '#/components/responses/SessionExpired'
+        '403':
+          $ref: '#/components/responses/CsrfError'
       x-access: auth
   /staff/me/pin:
     put:
@@ -392,28 +392,28 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SelfPinRequest"
+              $ref: '#/components/schemas/SelfPinRequest'
       responses:
-        "204":
+        '204':
           description: PIN set. No body.
-        "400":
-          $ref: "#/components/responses/ValidationError"
-        "403":
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '403':
           description: |
             csrf (missing or mismatched CSRF header, or a bad Origin), or
             pin_session_not_allowed (the session was opened with the PIN).
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "422":
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
           description: The PIN breaks the rules (weak_pin). Lists the reasons.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/WeakPinError"
-        "429":
-          $ref: "#/components/responses/RateLimited"
+                $ref: '#/components/schemas/WeakPinError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
       x-access: auth
   /auth/register:
     post:
@@ -424,7 +424,7 @@ paths:
       x-access: pub
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
   /auth/login:
     post:
@@ -435,7 +435,7 @@ paths:
       x-access: pub
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
   /auth/google:
     post:
@@ -446,10 +446,10 @@ paths:
       x-access: auth
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /auth/refresh:
     post:
       summary: Rotate refresh token (reuse revokes the family)
@@ -459,10 +459,10 @@ paths:
       x-access: auth
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /auth/logout:
     post:
       summary: End current session
@@ -472,10 +472,10 @@ paths:
       x-access: auth
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /auth/password/forgot:
     post:
       summary: Send reset link
@@ -485,7 +485,7 @@ paths:
       x-access: pub
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
   /auth/password/reset:
     post:
@@ -496,7 +496,7 @@ paths:
       x-access: pub
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
   /me:
     get:
@@ -507,10 +507,10 @@ paths:
       x-access: auth
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
     patch:
       summary: Update name, phone, email
       operationId: patchMe
@@ -519,10 +519,10 @@ paths:
       x-access: auth
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
     delete:
       summary: Delete my account and data (GDPR erasure)
       operationId: deleteMe
@@ -531,10 +531,10 @@ paths:
       x-access: auth
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /me/sessions:
     get:
       summary: List my active sessions
@@ -544,10 +544,10 @@ paths:
       x-access: auth
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /me/sessions/{id}:
     delete:
       summary: Sign out another session
@@ -563,19 +563,19 @@ paths:
           schema:
             type: string
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /staff/auth/device:
     get:
-      summary: "Remembered device for the PIN screen: device name + remembered person (masked email); never the token · built, used by panel"
+      summary: 'Remembered device for the PIN screen: device name + remembered person (masked email); never the token · built, used by panel'
       operationId: getStaffAuthDevice
       tags:
         - identity
       x-access: auth
       responses:
-        "200":
+        '200':
           description: Remembered device. Also sets the bp_csrf cookie so the PIN unlock can pass the CSRF check. Never returns the device token.
           headers:
             Cache-Control:
@@ -587,18 +587,18 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
-        "401":
+        '401':
           description: The device was revoked (device_revoked). Clears the device cookie.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Error"
-        "404":
+                $ref: '#/components/schemas/Error'
+        '404':
           description: No remembered device on this browser (device_not_remembered).
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Error"
+                $ref: '#/components/schemas/Error'
     delete:
       summary: Forget this device (revokes it and clears __Secure-bp_dev) · built, used by panel
       operationId: deleteStaffAuthDevice
@@ -608,10 +608,10 @@ paths:
       security:
         - csrfHeader: []
       responses:
-        "204":
+        '204':
           description: Device forgotten and cookie cleared. Always 204, so a repeat call is harmless. Needs no sign-in.
-        "403":
-          $ref: "#/components/responses/CsrfError"
+        '403':
+          $ref: '#/components/responses/CsrfError'
   /staff:
     get:
       summary: Team list with role, PIN state, last access
@@ -621,12 +621,12 @@ paths:
       x-access: admin:staff.manage
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     post:
       summary: Add a person (Añadir persona)
       operationId: postStaff
@@ -635,12 +635,12 @@ paths:
       x-access: admin:staff.manage
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /staff/{id}:
     patch:
       summary: Change role / activate / deactivate
@@ -656,12 +656,12 @@ paths:
           schema:
             type: string
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     delete:
       summary: Remove a person (revokes sessions)
       operationId: deleteStaffById
@@ -676,12 +676,12 @@ paths:
           schema:
             type: string
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /staff/{id}/pin:
     put:
       summary: Set or reset a PIN (clears lockout)
@@ -697,12 +697,12 @@ paths:
           schema:
             type: string
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /roles:
     get:
       summary: Roles with permission matrix
@@ -712,12 +712,12 @@ paths:
       x-access: admin:staff.manage
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /roles/{id}/permissions:
     put:
       summary: Update what a role can do (owner-locked perms rejected)
@@ -733,12 +733,12 @@ paths:
           schema:
             type: string
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /devices:
     get:
       summary: Devices with connection state
@@ -748,12 +748,12 @@ paths:
       x-access: admin:devices.manage
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /devices/pairing-codes:
     post:
       summary: Create a 6-digit pairing code (10 min)
@@ -763,12 +763,12 @@ paths:
       x-access: admin:devices.manage
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /devices/pair:
     post:
       summary: Device redeems pairing code → __Secure-bp_dev cookie (never in the body)
@@ -778,7 +778,7 @@ paths:
       x-access: pub
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
   /devices/heartbeat:
     post:
@@ -789,10 +789,10 @@ paths:
       x-access: auth
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /devices/{id}:
     delete:
       summary: Disconnect a device (revokes its token, sessions and refresh tokens)
@@ -808,12 +808,12 @@ paths:
           schema:
             type: string
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /me/mfa/totp:
     post:
       summary: Enrol TOTP authenticator
@@ -823,10 +823,10 @@ paths:
       x-access: auth
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /me/passkeys:
     post:
       summary: Register a passkey (WebAuthn)
@@ -836,10 +836,10 @@ paths:
       x-access: auth
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /auth/passkey:
     post:
       summary: Sign in with a passkey
@@ -849,10 +849,10 @@ paths:
       x-access: auth
       x-skeleton: true
       responses:
-        "200":
+        '200':
           description: OK. Body not specified yet.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 components:
   securitySchemes:
     staffAccessCookie:
@@ -907,7 +907,7 @@ components:
         next_cursor:
           type:
             - string
-            - "null"
+            - 'null'
           description: Pass as ?cursor= to get the next page. null on the last page.
     MagicLinkRequest:
       type: object
@@ -1125,7 +1125,7 @@ components:
               type: string
     WrongPinError:
       allOf:
-        - $ref: "#/components/schemas/ErrorEnvelope"
+        - $ref: '#/components/schemas/ErrorEnvelope'
         - type: object
           required:
             - error
@@ -1140,7 +1140,7 @@ components:
                   minimum: 0
     LockedError:
       allOf:
-        - $ref: "#/components/schemas/ErrorEnvelope"
+        - $ref: '#/components/schemas/ErrorEnvelope'
         - type: object
           required:
             - error
@@ -1159,19 +1159,19 @@ components:
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/Error"
+            $ref: '#/components/schemas/Error'
     Forbidden:
       description: Signed in but not allowed.
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/Error"
+            $ref: '#/components/schemas/Error'
     ValidationError:
       description: Request body failed validation.
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorEnvelope"
+            $ref: '#/components/schemas/ErrorEnvelope'
           example:
             error:
               code: validation_error
@@ -1181,7 +1181,7 @@ components:
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorEnvelope"
+            $ref: '#/components/schemas/ErrorEnvelope'
           example:
             error:
               code: invalid_credentials
@@ -1191,7 +1191,7 @@ components:
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorEnvelope"
+            $ref: '#/components/schemas/ErrorEnvelope'
           example:
             error:
               code: no_panel_access
@@ -1201,7 +1201,7 @@ components:
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorEnvelope"
+            $ref: '#/components/schemas/ErrorEnvelope'
           example:
             error:
               code: session_expired
@@ -1211,7 +1211,7 @@ components:
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/WrongPinError"
+            $ref: '#/components/schemas/WrongPinError'
           example:
             error:
               code: wrong_pin
@@ -1222,7 +1222,7 @@ components:
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/LockedError"
+            $ref: '#/components/schemas/LockedError'
           example:
             error:
               code: locked
@@ -1233,7 +1233,7 @@ components:
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorEnvelope"
+            $ref: '#/components/schemas/ErrorEnvelope'
           example:
             error:
               code: csrf
@@ -1247,7 +1247,7 @@ components:
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorEnvelope"
+            $ref: '#/components/schemas/ErrorEnvelope'
           example:
             error:
               code: rate_limited
@@ -1257,7 +1257,7 @@ components:
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorEnvelope"
+            $ref: '#/components/schemas/ErrorEnvelope'
           example:
             error:
               code: refresh_reuse

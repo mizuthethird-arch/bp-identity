@@ -27,7 +27,7 @@ interface DeviceRow extends RowDataPacket {
 export async function findActiveDeviceById(pool: DbPool, id: string): Promise<DeviceRecord | null> {
   const [rows] = await pool.query<DeviceRow[]>(
     `SELECT id, venue_id, kind, revoked_at
-       FROM identity_devices
+       FROM devices
       WHERE id = ? AND revoked_at IS NULL
       LIMIT 1`,
     [id],
@@ -48,7 +48,7 @@ export async function findActiveDeviceById(pool: DbPool, id: string): Promise<De
 
 export async function revokeDevice(pool: DbPool, id: string, at: Date): Promise<boolean> {
   const [result] = await pool.execute<ResultSetHeader>(
-    `UPDATE identity_devices
+    `UPDATE devices
         SET revoked_at = ?
       WHERE id = ? AND revoked_at IS NULL`,
     [at, id],
@@ -59,7 +59,7 @@ export async function revokeDevice(pool: DbPool, id: string, at: Date): Promise<
 
 export async function touchDevice(pool: DbPool, id: string, at: Date): Promise<void> {
   await pool.execute(
-    `UPDATE identity_devices
+    `UPDATE devices
         SET last_seen_at = ?
       WHERE id = ? AND revoked_at IS NULL`,
     [at, id],

@@ -8,3 +8,6 @@ logs/
 logs2/
 logs.zip
 logs2.zip
+secrets/
+*.pem
+.pnpm-store

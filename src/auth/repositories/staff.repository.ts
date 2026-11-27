@@ -38,8 +38,8 @@ export async function findActiveStaffByUserId(
 ): Promise<StaffRecord | null> {
   const [rows] = await pool.query<StaffRow[]>(
     `SELECT sm.id, sm.user_id, sm.venue_id, r.key AS role_key, r.name AS role_label
-       FROM identity_staff_members sm
-       JOIN identity_roles r ON r.id = sm.role_id
+       FROM staff_members sm
+       JOIN roles r ON r.id = sm.role_id
       WHERE sm.user_id = ? AND sm.is_active = 1
       ORDER BY sm.last_access_at IS NULL, sm.last_access_at DESC, sm.created_at ASC
       LIMIT 1`,
@@ -53,8 +53,8 @@ export async function findActiveStaffByUserId(
 export async function findStaffById(pool: DbPool, staffId: string): Promise<StaffRecord | null> {
   const [rows] = await pool.query<StaffRow[]>(
     `SELECT sm.id, sm.user_id, sm.venue_id, r.key AS role_key, r.name AS role_label
-       FROM identity_staff_members sm
-       JOIN identity_roles r ON r.id = sm.role_id
+       FROM staff_members sm
+       JOIN roles r ON r.id = sm.role_id
       WHERE sm.id = ? AND sm.is_active = 1
       LIMIT 1`,
     [staffId],
@@ -71,7 +71,7 @@ export async function markStaffAccess(
   surface: 'panel',
 ): Promise<void> {
   await db.execute(
-    `UPDATE identity_staff_members
+    `UPDATE staff_members
         SET last_access_at = ?, last_access_surface = ?
       WHERE id = ?`,
     [at, surface, staffId],

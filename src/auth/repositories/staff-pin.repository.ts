@@ -23,7 +23,7 @@ interface FailedAttemptsRow extends RowDataPacket {
 export async function findStaffPin(pool: DbPool, staffId: string): Promise<StaffPinRecord | null> {
   const [rows] = await pool.query<StaffPinRow[]>(
     `SELECT staff_id, pin_hash, failed_attempts, locked_until
-       FROM identity_staff_pins
+       FROM staff_pins
       WHERE staff_id = ?
       LIMIT 1`,
     [staffId],
@@ -53,7 +53,7 @@ export async function recordPinFailure(
   lockUntil: Date | null,
 ): Promise<number> {
   await pool.execute(
-    `UPDATE identity_staff_pins
+    `UPDATE staff_pins
         SET failed_attempts = failed_attempts + 1,
             locked_until = ?,
             updated_at = ?
@@ -63,7 +63,7 @@ export async function recordPinFailure(
 
   const [rows] = await pool.query<FailedAttemptsRow[]>(
     `SELECT failed_attempts
-       FROM identity_staff_pins
+       FROM staff_pins
       WHERE staff_id = ?
       LIMIT 1`,
     [staffId],
@@ -79,7 +79,7 @@ export async function recordPinFailure(
 
 export async function resetPinFailures(pool: Db, staffId: string, at: Date): Promise<void> {
   await pool.execute(
-    `UPDATE identity_staff_pins
+    `UPDATE staff_pins
         SET failed_attempts = 0,
             locked_until = NULL,
             updated_at = ?
@@ -95,7 +95,7 @@ export async function setStaffPinHash(
   at: Date,
 ): Promise<void> {
   await pool.execute(
-    `INSERT INTO identity_staff_pins
+    `INSERT INTO staff_pins
        (staff_id, pin_hash, failed_attempts, locked_until, updated_at)
      VALUES (?, ?, 0, NULL, ?)
      ON DUPLICATE KEY UPDATE

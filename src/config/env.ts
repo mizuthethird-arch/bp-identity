@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { z } from 'zod';
 
@@ -80,12 +81,16 @@ const signingKeyListSchema = z
  * JWT_SIGNING_KEYS is a JSON string. Parse failures use a static message so that
  * JSON.parse's own error text (which can quote part of the input) never leaves this module.
  */
+function isKeySet(value: unknown): value is { keys: unknown } {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) && 'keys' in value;
+}
+
 const signingKeysVariable = z
   .string()
   .transform((raw, ctx) => {
     try {
       const json: unknown = JSON.parse(raw);
-      return json;
+      return isKeySet(json) ? json.keys : json;
     } catch {
       ctx.addIssue({ code: 'custom', message: 'must be a JSON array of EC P-256 JWK objects' });
       return z.NEVER;
@@ -136,6 +141,15 @@ const envSchema = z
     COOKIE_SECURE: strictBoolean,
     COOKIE_NAME_PREFIX: z.enum(['', '__Host-']).optional(),
     CSRF_ALLOWED_ORIGINS: commaList,
+    /** Service clients and their scopes, such as "scheduler=jobs.run,ops=exports.write". */
+    SERVICE_CLIENT_SCOPES: commaList,
+    /** Folder with one service_client_secret_<client> file per client (Docker secrets). */
+    SERVICE_CLIENT_SECRETS_DIR: z.string().min(1).default('/run/secrets'),
+    /** Venue of the audit entries that name none, such as a failed sign-in. */
+    VENUE_ID: z.guid().default('11111111-1111-1111-1111-111111111111'),
+    /** RabbitMQ for the outbox relay. Without it the outbox only fills up (tests). */
+    RABBITMQ_URL: z.url().optional(),
+    SERVICE_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(300),
   })
   .transform(({ JWT_SIGNING_KEYS, COOKIE_NAME_PREFIX, ...rest }) => ({
     ...rest,
@@ -171,12 +185,29 @@ export type Env = z.infer<typeof envSchema>;
 
 export type EnvSource = Record<string, string | undefined>;
 
+const FILE_VARIABLES = [
+  'DB_PASSWORD',
+  'JWT_SIGNING_KEYS',
+  'JWT_ACTIVE_KID',
+  'MAGIC_LINK_CODE_PEPPER',
+];
+
+/** Reads <VAR>_FILE (Docker secrets) into <VAR> when <VAR> itself is not set. */
+function withFileValues(source: EnvSource): EnvSource {
+  const values = { ...source };
+  for (const name of FILE_VARIABLES) {
+    const path = source[`${name}_FILE`];
+    if (path && values[name] === undefined) values[name] = readFileSync(path, 'utf8').trim();
+  }
+  return values;
+}
+
 /**
  * Validates configuration exactly once. The error lists only variable names and
  * failure kinds, never received values, so a secret can never reach a log.
  */
 export function parseEnv(source: EnvSource = process.env): Env {
-  const parsed = envSchema.safeParse(source);
+  const parsed = envSchema.safeParse(withFileValues(source));
   if (!parsed.success) {
     const summary = parsed.error.issues
       .map((issue) => {

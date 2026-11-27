@@ -12,10 +12,7 @@ export async function seedLoginFixtures(pool: DbPool): Promise<void> {
   const hash = await argon2.hash(PASSWORD);
 
   // seed venue and role (FK deps) ------------------------------------------
-  await pool.query(`INSERT IGNORE INTO venue_venues (id, name) VALUES (?, ?)`, [
-    VENUE_ID,
-    'Test Venue',
-  ]);
+  await pool.query(`INSERT IGNORE INTO venues (id, name) VALUES (?, ?)`, [VENUE_ID, 'Test Venue']);
   await seedReferenceData(pool, VENUE_ID);
 
   // users -------------------------------------------------------------------
@@ -29,7 +26,7 @@ export async function seedLoginFixtures(pool: DbPool): Promise<void> {
 
   for (const u of users) {
     await pool.query(
-      `INSERT IGNORE INTO identity_users
+      `INSERT IGNORE INTO users
          (id, email, password_hash, display_name, kind, is_locked)
        VALUES (?, ?, ?, ?, 'staff', ?)`,
       [u.id, u.email, u.badHash ? 'not-a-valid-argon2-hash' : hash, u.email, u.locked ? 1 : 0],
@@ -39,7 +36,7 @@ export async function seedLoginFixtures(pool: DbPool): Promise<void> {
   // active staff for encargado@example.com ----------------------------------
   const encargadoId = await userId(pool, 'encargado@example.com');
   await pool.query(
-    `INSERT IGNORE INTO identity_staff_members
+    `INSERT IGNORE INTO staff_members
        (id, venue_id, user_id, role_id, display_name, is_active)
      VALUES (?, ?, ?, ?, 'Encargado Test', 1)`,
     [randomUUID(), VENUE_ID, encargadoId, ROLE_ID],
@@ -48,7 +45,7 @@ export async function seedLoginFixtures(pool: DbPool): Promise<void> {
   // inactive staff for inactive_staff@example.com ---------------------------
   const inactiveId = await userId(pool, 'inactive_staff@example.com');
   await pool.query(
-    `INSERT IGNORE INTO identity_staff_members
+    `INSERT IGNORE INTO staff_members
        (id, venue_id, user_id, role_id, display_name, is_active)
      VALUES (?, ?, ?, ?, 'Inactive Test', 0)`,
     [randomUUID(), VENUE_ID, inactiveId, ROLE_ID],
@@ -57,16 +54,16 @@ export async function seedLoginFixtures(pool: DbPool): Promise<void> {
 }
 
 export async function clearLoginFixtures(pool: DbPool): Promise<void> {
-  await pool.query(`DELETE FROM identity_refresh_tokens WHERE session_id IN
-    (SELECT id FROM identity_sessions WHERE user_id IN
-      (SELECT id FROM identity_users WHERE email LIKE '%@example.com'))`);
-  await pool.query(`DELETE FROM identity_sessions WHERE user_id IN
-    (SELECT id FROM identity_users WHERE email LIKE '%@example.com')`);
+  await pool.query(`DELETE FROM refresh_tokens WHERE session_id IN
+    (SELECT id FROM sessions WHERE user_id IN
+      (SELECT id FROM users WHERE email LIKE '%@example.com'))`);
+  await pool.query(`DELETE FROM sessions WHERE user_id IN
+    (SELECT id FROM users WHERE email LIKE '%@example.com')`);
   await pool.query(
-    `DELETE FROM identity_staff_members WHERE user_id IN
-    (SELECT id FROM identity_users WHERE email LIKE '%@example.com')`,
+    `DELETE FROM staff_members WHERE user_id IN
+    (SELECT id FROM users WHERE email LIKE '%@example.com')`,
   );
-  await pool.query(`DELETE FROM identity_users WHERE email LIKE '%@example.com'`);
+  await pool.query(`DELETE FROM users WHERE email LIKE '%@example.com'`);
 }
 
 interface IdRow extends RowDataPacket {
@@ -74,9 +71,7 @@ interface IdRow extends RowDataPacket {
 }
 
 async function userId(pool: DbPool, email: string): Promise<string> {
-  const [rows] = await pool.query<IdRow[]>('SELECT id FROM identity_users WHERE email = ?', [
-    email,
-  ]);
+  const [rows] = await pool.query<IdRow[]>('SELECT id FROM users WHERE email = ?', [email]);
   const row = rows[0];
   if (!row) throw new Error(`fixture user not found: ${email}`);
   return row.id;

@@ -1,7 +1,7 @@
 import type { RowDataPacket } from 'mysql2';
 import { afterAll, describe, expect, it } from 'vitest';
 import { parseEnv } from '../../src/config/env.js';
-import { runMigrations, migrateDown } from '../../src/db/migrate.js';
+import { runMigrations, migrateDown } from '../helpers/migrate.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
 
 // Up, down to nothing, up again: the schema after the second up must match the first, table

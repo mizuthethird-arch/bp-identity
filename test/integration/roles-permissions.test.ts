@@ -9,7 +9,7 @@ import { createApp } from '../../src/app.js';
 import { parseEnv } from '../../src/config/env.js';
 import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
-import { runMigrations } from '../../src/db/migrate.js';
+import { runMigrations } from '../helpers/migrate.js';
 import { PERMISSION_CATALOG, ROLE_IDS } from '../../src/db/seed/reference-data.js';
 import {
   seedLoginFixtures,
@@ -61,12 +61,12 @@ beforeAll(async () => {
 
   floorUserId = randomUUID();
   await pool.query(
-    `INSERT INTO identity_users (id, email, password_hash, display_name, kind)
+    `INSERT INTO users (id, email, password_hash, display_name, kind)
      VALUES (?, ?, ?, 'Floor Test', 'staff')`,
     [floorUserId, FLOOR_EMAIL, await argon2.hash(PASSWORD)],
   );
   await pool.query(
-    `INSERT INTO identity_staff_members (id, venue_id, user_id, role_id, display_name, is_active)
+    `INSERT INTO staff_members (id, venue_id, user_id, role_id, display_name, is_active)
      VALUES (?, ?, ?, ?, 'Floor Test', 1)`,
     [randomUUID(), VENUE_ID, floorUserId, FLOOR_ROLE_ID],
   );
@@ -74,18 +74,17 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await pool.query(
-    'DELETE FROM identity_refresh_tokens WHERE session_id IN (SELECT id FROM identity_sessions WHERE user_id IN (SELECT id FROM identity_users WHERE email = ?))',
+    'DELETE FROM refresh_tokens WHERE session_id IN (SELECT id FROM sessions WHERE user_id IN (SELECT id FROM users WHERE email = ?))',
     [FLOOR_EMAIL],
   );
+  await pool.query('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE email = ?)', [
+    FLOOR_EMAIL,
+  ]);
   await pool.query(
-    'DELETE FROM identity_sessions WHERE user_id IN (SELECT id FROM identity_users WHERE email = ?)',
+    'DELETE FROM staff_members WHERE user_id IN (SELECT id FROM users WHERE email = ?)',
     [FLOOR_EMAIL],
   );
-  await pool.query(
-    'DELETE FROM identity_staff_members WHERE user_id IN (SELECT id FROM identity_users WHERE email = ?)',
-    [FLOOR_EMAIL],
-  );
-  await pool.query('DELETE FROM identity_users WHERE email = ?', [FLOOR_EMAIL]);
+  await pool.query('DELETE FROM users WHERE email = ?', [FLOOR_EMAIL]);
   await clearLoginFixtures(pool);
   await pool.end();
 });
@@ -123,7 +122,7 @@ async function accessFor(email: string): Promise<string> {
 
 describe('permission catalog and default grants', () => {
   it('seeds every blueprint permission key once', async () => {
-    const [rows] = await pool.query<RowDataPacket[]>('SELECT `key` FROM identity_permissions');
+    const [rows] = await pool.query<RowDataPacket[]>('SELECT `key` FROM permissions');
     expect(rows.map((r) => String(r['key'])).sort()).toEqual(
       PERMISSION_CATALOG.map((p) => p.key).sort(),
     );
@@ -132,7 +131,7 @@ describe('permission catalog and default grants', () => {
 
   it('grants the owner role every permission', async () => {
     const [rows] = await pool.query<RowDataPacket[]>(
-      'SELECT permission FROM identity_role_permissions WHERE role_id = ?',
+      'SELECT permission FROM role_permissions WHERE role_id = ?',
       [ROLE_ID],
     );
     expect(rows.map((r) => String(r['permission'])).sort()).toEqual(
@@ -143,7 +142,7 @@ describe('permission catalog and default grants', () => {
   it('gives the floor and kitchen roles their default permissions only', async () => {
     const grants = async (roleId: string): Promise<string[]> => {
       const [rows] = await pool.query<RowDataPacket[]>(
-        'SELECT permission FROM identity_role_permissions WHERE role_id = ? ORDER BY permission',
+        'SELECT permission FROM role_permissions WHERE role_id = ? ORDER BY permission',
         [roleId],
       );
       return rows.map((r) => String(r['permission']));
@@ -155,7 +154,7 @@ describe('permission catalog and default grants', () => {
   it('keeps role keys unique per venue', async () => {
     await expect(
       pool.query(
-        "INSERT INTO identity_roles (id, venue_id, `key`, name, is_system) VALUES (?, ?, 'owner', 'Otro', 0)",
+        "INSERT INTO roles (id, venue_id, `key`, name, is_system) VALUES (?, ?, 'owner', 'Otro', 0)",
         [randomUUID(), VENUE_ID],
       ),
     ).rejects.toThrow(/Duplicate entry/);

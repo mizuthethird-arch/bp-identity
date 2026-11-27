@@ -1,30 +1,47 @@
+import { createBroker, createPool, createRelay } from '@barpraza/service-kit';
 import { parseEnv } from './config/env.js';
 import { createLogger } from './logger.js';
-import { createPool } from './db/pool.js';
 import { createApp } from './app.js';
-import { consoleStreamOf } from './realtime/console-stream.js';
+import { Redis } from 'ioredis';
+import { createMemoryStore, createValkeyStore } from './middleware/rate-limit.js';
+import { loadServiceClients } from './auth/service-token.service.js';
 
 const env = parseEnv(process.env);
 const logger = createLogger(env.LOG_LEVEL);
 const pool = createPool(env);
-const app = createApp({ env, logger, pool });
+const serviceClients = loadServiceClients(
+  env.SERVICE_CLIENT_SCOPES,
+  env.SERVICE_CLIENT_SECRETS_DIR,
+);
+const rateLimitStore = env.VALKEY_URL
+  ? createValkeyStore(new Redis(env.VALKEY_URL))
+  : createMemoryStore();
+const app = createApp({ env, logger, pool, serviceClients, rateLimitStore });
+const broker = env.RABBITMQ_URL ? createBroker(env.RABBITMQ_URL) : undefined;
+const relay = broker
+  ? createRelay({
+      pool,
+      broker,
+      onError: (error) => {
+        logger.error({ err: error }, 'outbox relay failed');
+      },
+    })
+  : undefined;
+relay?.start();
 
 const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT, env: env.NODE_ENV }, 'server listening');
 });
 
-server.on('upgrade', (req, socket, head) => {
-  consoleStreamOf(app).onUpgrade(req, socket, head);
-});
-
 function shutdown(signal: string): void {
   logger.info({ signal }, 'shutting down');
-  consoleStreamOf(app).close();
   server.close(() => {
-    void pool.end().then(
-      () => process.exit(0),
-      () => process.exit(1),
-    );
+    void Promise.all([relay?.stop(), broker?.close()])
+      .then(() => pool.end())
+      .then(
+        () => process.exit(0),
+        () => process.exit(1),
+      );
   });
 }
 

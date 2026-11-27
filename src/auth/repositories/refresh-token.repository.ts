@@ -36,7 +36,7 @@ interface RefreshTokenRow extends RowDataPacket {
 
 export async function insertRefreshToken(pool: DbPool, token: NewRefreshToken): Promise<void> {
   await pool.execute(
-    `INSERT INTO identity_refresh_tokens
+    `INSERT INTO refresh_tokens
        (id, session_id, family_id, token_hash, issued_at, expires_at)
      VALUES (?, ?, ?, ?, ?, ?)`,
     [token.id, token.sessionId, token.familyId, token.tokenHash, token.issuedAt, token.expiresAt],
@@ -50,7 +50,7 @@ export async function findRefreshTokenByHash(
   const [rows] = await pool.query<RefreshTokenRow[]>(
     `SELECT id, session_id, family_id, token_hash, issued_at, expires_at,
             used_at, revoked_at, replaced_by
-       FROM identity_refresh_tokens
+       FROM refresh_tokens
       WHERE token_hash = ?
       LIMIT 1`,
     [tokenHash],
@@ -81,7 +81,7 @@ export async function markRefreshTokenUsed(
   replacedBy: string,
 ): Promise<boolean> {
   const [result] = await pool.execute<ResultSetHeader>(
-    `UPDATE identity_refresh_tokens
+    `UPDATE refresh_tokens
         SET used_at = ?, replaced_by = ?
       WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL`,
     [at, replacedBy, id],
@@ -96,7 +96,7 @@ export async function revokeRefreshFamily(
   at: Date,
 ): Promise<number> {
   const [result] = await pool.execute<ResultSetHeader>(
-    `UPDATE identity_refresh_tokens
+    `UPDATE refresh_tokens
         SET revoked_at = ?
       WHERE family_id = ? AND revoked_at IS NULL`,
     [at, familyId],
