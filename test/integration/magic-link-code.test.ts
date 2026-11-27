@@ -65,11 +65,6 @@ afterAll(async () => {
     `DELETE FROM magic_links WHERE user_id IN
     (SELECT id FROM users WHERE email LIKE '%@example.com')`,
   );
-  await pool.query(
-    `DELETE FROM device_tokens WHERE device_id IN
-    (SELECT id FROM devices WHERE venue_id = ?)`,
-    [VENUE_ID],
-  );
   await pool.query(`DELETE FROM devices WHERE venue_id = ?`, [VENUE_ID]);
   await clearLoginFixtures(pool);
   await pool.end();
@@ -98,7 +93,7 @@ function errorCode(body: unknown): string | undefined {
 /** Simulates the 2-minute cooldown passing for one email, so a second request is allowed. */
 async function passCooldown(email: string): Promise<void> {
   await pool.query(
-    "DELETE FROM auth_attempts WHERE kind = 'magic_link' AND outcome = 'requested' AND subject_key = ?",
+    "DELETE FROM auth_attempts WHERE kind = 'magic_link' AND outcome = 'requested' AND subject_hash = ?",
     [createHash('sha256').update(email, 'utf8').digest('hex')],
   );
 }

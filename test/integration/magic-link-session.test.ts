@@ -68,11 +68,6 @@ afterAll(async () => {
     `DELETE FROM magic_links WHERE user_id IN
     (SELECT id FROM users WHERE email LIKE '%@example.com')`,
   );
-  await pool.query(
-    `DELETE FROM device_tokens WHERE device_id IN
-    (SELECT id FROM devices WHERE venue_id = ?)`,
-    [VENUE_ID],
-  );
   await pool.query(`DELETE FROM devices WHERE venue_id = ?`, [VENUE_ID]);
   await clearLoginFixtures(pool);
   await pool.end();

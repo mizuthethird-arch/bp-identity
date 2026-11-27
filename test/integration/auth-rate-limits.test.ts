@@ -31,7 +31,7 @@ beforeAll(async () => {
   const subjects = [KNOWN, UNKNOWN].map((email) =>
     createHash('sha256').update(email).digest('hex'),
   );
-  await pool.query('DELETE FROM auth_attempts WHERE subject_key IN (?)', [subjects]);
+  await pool.query('DELETE FROM auth_attempts WHERE subject_hash IN (?)', [subjects]);
 });
 
 afterAll(async () => {

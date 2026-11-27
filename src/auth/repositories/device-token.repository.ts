@@ -45,7 +45,7 @@ export interface NewDeviceToken {
   rememberedStaffId: string;
 }
 
-/** Inserts a device row for a remembered panel browser. Token state is stored separately. */
+/** Inserts a device row for a remembered panel browser. Its token state is set afterwards. */
 export async function insertDevice(
   pool: DbPool,
   device: { id: string; venueId: string; kind: DeviceKind; at: Date },
@@ -57,19 +57,23 @@ export async function insertDevice(
   );
 }
 
+/** Sets the first token state of a device row. Throws device_not_found when no such device exists. */
 export async function insertDeviceToken(pool: DbPool, token: NewDeviceToken): Promise<void> {
-  await pool.execute(
-    `INSERT INTO device_tokens
-       (device_id, token_hash, expires_at, remember_expires_at, remembered_staff_id)
-     VALUES (?, ?, ?, ?, ?)`,
+  const [result] = await pool.execute<ResultSetHeader>(
+    `UPDATE devices
+        SET token_hash = ?, expires_at = ?, remember_expires_at = ?, remembered_staff_id = ?
+      WHERE id = ?`,
     [
-      token.deviceId,
       token.tokenHash,
       token.expiresAt,
       token.rememberExpiresAt,
       token.rememberedStaffId,
+      token.deviceId,
     ],
   );
+  if (result.affectedRows !== 1) {
+    throw new Error('device_not_found');
+  }
 }
 
 /**
@@ -88,14 +92,14 @@ export async function rotateDeviceToken(
   },
 ): Promise<boolean> {
   const [result] = await pool.execute<ResultSetHeader>(
-    `UPDATE device_tokens
+    `UPDATE devices
         SET prev_token_hash = token_hash,
             prev_valid_until = ?,
             token_hash = ?,
             expires_at = ?,
             remembered_staff_id = ?,
             remember_expires_at = ?
-      WHERE device_id = ?`,
+      WHERE id = ?`,
     [
       input.prevValidUntil,
       input.newHash,
@@ -110,7 +114,8 @@ export async function rotateDeviceToken(
 
 /**
  * Looks up a device by the SHA-256 hash of its token. The current hash always
- * matches; the previous hash matches only until its grace deadline.
+ * matches; the previous hash matches only until its grace deadline. Rows without
+ * a token expiry or remember expiry (legacy rows) never match.
  */
 export async function findDeviceTokenByHash(
   pool: DbPool,
@@ -118,16 +123,16 @@ export async function findDeviceTokenByHash(
   at: Date,
 ): Promise<DeviceTokenRecord | null> {
   const [rows] = await pool.execute<DeviceTokenRow[]>(
-    `SELECT t.device_id, d.venue_id, d.kind, d.name, d.revoked_at,
-            t.expires_at, t.remember_expires_at, t.remembered_staff_id, t.pin_locked_until,
+    `SELECT d.id AS device_id, d.venue_id, d.kind, d.name, d.revoked_at,
+            d.expires_at, d.remember_expires_at, d.remembered_staff_id, d.pin_locked_until,
             sm.display_name AS staff_display_name, sm.is_active AS staff_active,
             u.email AS staff_email
-       FROM device_tokens t
-       JOIN devices d ON d.id = t.device_id
-       LEFT JOIN staff_members sm ON sm.id = t.remembered_staff_id
+       FROM devices d
+       LEFT JOIN staff_members sm ON sm.id = d.remembered_staff_id
        LEFT JOIN users u ON u.id = sm.user_id
-      WHERE t.token_hash = ?
-         OR (t.prev_token_hash = ? AND t.prev_valid_until > ?)
+      WHERE (d.token_hash = ?
+             OR (d.prev_token_hash = ? AND d.prev_valid_until > ?))
+        AND d.remember_expires_at IS NOT NULL AND d.expires_at IS NOT NULL
       LIMIT 1`,
     [tokenHash, tokenHash, at],
   );
@@ -163,13 +168,13 @@ export async function recordDevicePinFailure(
   input: { deviceId: string; maxAttempts: number; lockUntil: Date },
 ): Promise<{ failures: number; locked: boolean }> {
   await pool.execute(
-    `UPDATE device_tokens
+    `UPDATE devices
         SET pin_failed_count = pin_failed_count + 1
-      WHERE device_id = ?`,
+      WHERE id = ?`,
     [input.deviceId],
   );
   const [rows] = await pool.execute<PinCountRow[]>(
-    'SELECT pin_failed_count FROM device_tokens WHERE device_id = ?',
+    'SELECT pin_failed_count FROM devices WHERE id = ?',
     [input.deviceId],
   );
   // The row exists: it was just updated above.
@@ -179,9 +184,9 @@ export async function recordDevicePinFailure(
   }
 
   await pool.execute(
-    `UPDATE device_tokens
+    `UPDATE devices
         SET pin_failed_count = 0, pin_locked_until = ?
-      WHERE device_id = ?`,
+      WHERE id = ?`,
     [input.lockUntil, input.deviceId],
   );
   return { failures, locked: true };
@@ -189,9 +194,9 @@ export async function recordDevicePinFailure(
 
 export async function resetDevicePinFailures(pool: Db, deviceId: string): Promise<void> {
   await pool.execute(
-    `UPDATE device_tokens
+    `UPDATE devices
         SET pin_failed_count = 0, pin_locked_until = NULL
-      WHERE device_id = ?`,
+      WHERE id = ?`,
     [deviceId],
   );
 }

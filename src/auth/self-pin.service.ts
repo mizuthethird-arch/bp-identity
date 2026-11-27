@@ -99,7 +99,7 @@ export function createSelfPinService(deps: SelfPinServiceDeps): SelfPinService {
 
     const pinHash = await argon2.hash(input.pin);
     await withTransaction(pool, async (conn) => {
-      await setStaffPinHash(conn, input.staffId, Buffer.from(pinHash, 'utf8'), at);
+      await setStaffPinHash(conn, input.staffId, Buffer.from(pinHash, 'utf8'), at, input.staffId);
       if (input.deviceId !== null) {
         await resetDevicePinFailures(conn, input.deviceId);
       }
