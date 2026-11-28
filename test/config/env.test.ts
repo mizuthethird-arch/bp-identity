@@ -420,3 +420,59 @@ describe('Docker secret files', () => {
     expect(env.DB_PASSWORD).toBe('super-secret-value');
   });
 });
+
+describe('parseEnv, Google sign-in', () => {
+  const google = {
+    GOOGLE_ISSUER: 'https://accounts.google.com',
+    GOOGLE_CLIENT_ID: 'client.apps.example',
+    GOOGLE_CLIENT_SECRET: 'google-client-secret',
+  };
+
+  it('leaves Google sign-in off when none of its variables is set', () => {
+    const env = parseEnv(validSource);
+    expect(env.GOOGLE_ISSUER).toBeUndefined();
+    expect(env.GOOGLE_CLIENT_ID).toBeUndefined();
+    expect(env.GOOGLE_CLIENT_SECRET).toBeUndefined();
+  });
+
+  it('accepts all three variables together', () => {
+    const env = parseEnv({ ...validSource, ...google });
+    expect(env.GOOGLE_ISSUER).toBe('https://accounts.google.com');
+    expect(env.GOOGLE_CLIENT_ID).toBe('client.apps.example');
+  });
+
+  it('reads the client secret from GOOGLE_CLIENT_SECRET_FILE when the value is not set', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'google-secret-'));
+    const file = join(dir, 'google_client_secret');
+    writeFileSync(file, 'secret-from-file\n');
+    const env = parseEnv({
+      ...validSource,
+      ...google,
+      GOOGLE_CLIENT_SECRET: undefined,
+      GOOGLE_CLIENT_SECRET_FILE: file,
+    });
+    expect(env.GOOGLE_CLIENT_SECRET).toBe('secret-from-file');
+  });
+
+  it('rejects a partial Google configuration and names the variable that is set', () => {
+    const { GOOGLE_CLIENT_SECRET: _secret, ...partial } = google;
+    expect(() => parseEnv({ ...validSource, ...partial })).toThrow(/GOOGLE_ISSUER.*together/);
+  });
+
+  it('rejects a plain http issuer that is not a loopback host', () => {
+    expect(() =>
+      parseEnv({ ...validSource, ...google, GOOGLE_ISSUER: 'http://accounts.example.test' }),
+    ).toThrow(/GOOGLE_ISSUER/);
+  });
+
+  it('accepts an http loopback issuer for local tests', () => {
+    const env = parseEnv({ ...validSource, ...google, GOOGLE_ISSUER: 'http://127.0.0.1:9000' });
+    expect(env.GOOGLE_ISSUER).toBe('http://127.0.0.1:9000');
+  });
+
+  it('rejects an issuer that is not a URL', () => {
+    expect(() => parseEnv({ ...validSource, ...google, GOOGLE_ISSUER: 'accounts' })).toThrow(
+      /GOOGLE_ISSUER/,
+    );
+  });
+});

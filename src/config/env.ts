@@ -48,6 +48,16 @@ const commaList = z
       .filter((entry) => entry.length > 0),
   );
 
+const LOOPBACK_HOSTS: ReadonlyArray<string> = ['127.0.0.1', 'localhost'];
+const LOOPBACK_OR_HTTPS_MESSAGE = 'must use https, or a loopback host for local tests';
+
+/** The client secret travels to the issuer, so the issuer must be https or loopback. */
+function isSecureIssuer(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.protocol === 'https:' || LOOPBACK_HOSTS.includes(url.hostname);
+}
+
 /** Boolean that accepts only the exact strings 'true' and 'false'. */
 const strictBoolean = z
   .enum(['true', 'false'])
@@ -153,6 +163,10 @@ const envSchema = z
     /** RabbitMQ for the outbox relay. Without it the outbox only fills up (tests). */
     RABBITMQ_URL: z.url().optional(),
     SERVICE_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(300),
+    /** Google sign-in is on only when all three GOOGLE_* variables are set. */
+    GOOGLE_ISSUER: z.url().refine(isSecureIssuer, LOOPBACK_OR_HTTPS_MESSAGE).optional(),
+    GOOGLE_CLIENT_ID: z.string().min(1).optional(),
+    GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
   })
   .transform(({ JWT_SIGNING_KEYS, COOKIE_NAME_PREFIX, ...rest }) => ({
     ...rest,
@@ -174,6 +188,15 @@ const envSchema = z
         code: 'custom',
         message: 'must differ from JWT_AUDIENCE_STAFF',
         path: ['JWT_AUDIENCE_CUSTOMER'],
+      });
+    }
+    const googleVariables = [env.GOOGLE_ISSUER, env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET];
+    const googleSetCount = googleVariables.filter((value) => value !== undefined).length;
+    if (googleSetCount > 0 && googleSetCount < googleVariables.length) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'GOOGLE_ISSUER, GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together',
+        path: ['GOOGLE_ISSUER'],
       });
     }
     if (env.NODE_ENV === 'production' && !env.COOKIE_SECURE) {
@@ -200,6 +223,7 @@ const FILE_VARIABLES = [
   'JWT_SIGNING_KEYS',
   'JWT_ACTIVE_KID',
   'MAGIC_LINK_CODE_PEPPER',
+  'GOOGLE_CLIENT_SECRET',
 ];
 
 /** Reads <VAR>_FILE (Docker secrets) into <VAR> when <VAR> itself is not set. */

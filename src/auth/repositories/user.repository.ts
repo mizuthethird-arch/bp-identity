@@ -14,7 +14,7 @@ export interface UserRecord {
   locale: string;
 }
 
-interface UserRow extends RowDataPacket {
+export interface UserRow extends RowDataPacket {
   id: string;
   email: string;
   password_hash: string | null;
@@ -27,15 +27,18 @@ interface UserRow extends RowDataPacket {
 export interface NewCustomerUser {
   id: string;
   email: string;
-  passwordHash: string;
+  /** Null for an account that signs in only through a provider. */
+  passwordHash: string | null;
   displayName: string;
   locale: string;
   at: Date;
+  /** Set when a provider has verified the email. Null for a password sign-up. */
+  emailVerifiedAt?: Date | null;
 }
 
 const USER_COLUMNS = 'id, email, password_hash, display_name, is_locked, kind, locale';
 
-function toUserRecord(row: UserRow): UserRecord {
+export function toUserRecord(row: UserRow): UserRecord {
   return {
     id: row.id,
     email: row.email,
@@ -105,9 +108,18 @@ export async function insertCustomerUser(db: Db, user: NewCustomerUser): Promise
   try {
     await db.execute(
       `INSERT INTO users
-         (id, email, password_hash, display_name, kind, locale, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'customer', ?, ?, ?)`,
-      [user.id, user.email, user.passwordHash, user.displayName, user.locale, user.at, user.at],
+         (id, email, password_hash, display_name, kind, locale, email_verified_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'customer', ?, ?, ?, ?)`,
+      [
+        user.id,
+        user.email,
+        user.passwordHash,
+        user.displayName,
+        user.locale,
+        user.emailVerifiedAt ?? null,
+        user.at,
+        user.at,
+      ],
     );
     return true;
   } catch (error) {

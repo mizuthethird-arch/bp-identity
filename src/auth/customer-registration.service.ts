@@ -33,6 +33,15 @@ export interface RegisterInput {
   userAgent: string | null;
 }
 
+/** An account for an email that a provider has verified. It has no password and no recorded consents. */
+export interface VerifiedRegisterInput {
+  email: string;
+  displayName: string;
+  locale: MailLocale;
+  ipHash: Buffer | null;
+  userAgent: string | null;
+}
+
 /**
  * `created` carries the new account and its session. `known` means the email already had an
  * account: nothing is created, the owner is mailed, and the account id is a placeholder.
@@ -41,6 +50,10 @@ export type RegisterResult =
   | { outcome: 'created'; account: CustomerAccount; sessionId: string }
   | { outcome: 'known'; account: CustomerAccount }
   | { outcome: 'weak_password'; problems: PasswordProblem[] };
+
+/** `taken` means a racing registration created the email first. Nothing was written. */
+export type VerifiedRegisterResult =
+  { outcome: 'created'; account: CustomerAccount; sessionId: string } | { outcome: 'taken' };
 
 export interface CustomerRegistrationDeps {
   pool: DbPool;
@@ -55,6 +68,17 @@ export interface CustomerRegistrationDeps {
 
 export interface CustomerRegistrationService {
   register(input: RegisterInput): Promise<RegisterResult>;
+  registerVerified(input: VerifiedRegisterInput): Promise<VerifiedRegisterResult>;
+}
+
+/** What one new customer row needs: the account, its credentials and the consents to record. */
+interface NewAccount {
+  account: CustomerAccount;
+  passwordHash: string | null;
+  emailVerifiedAt: Date | null;
+  consents: object;
+  ipHash: Buffer | null;
+  userAgent: string | null;
 }
 
 /**
@@ -83,18 +107,16 @@ export function createCustomerRegistrationService(
   }
 
   /** Answers the new session id, or null when the email was taken by a racing registration. */
-  async function createAccount(
-    input: RegisterInput,
-    account: CustomerAccount,
-    passwordHash: string,
-  ): Promise<string | null> {
+  async function createAccount(seed: NewAccount): Promise<string | null> {
+    const { account } = seed;
     return withTransaction(pool, async (conn) => {
       const inserted = await insertCustomerUser(conn, {
         id: account.id,
         email: account.email,
-        passwordHash,
+        passwordHash: seed.passwordHash,
         displayName: account.displayName,
         locale: account.locale,
+        emailVerifiedAt: seed.emailVerifiedAt,
         at: now(),
       });
       if (!inserted) return null;
@@ -104,8 +126,8 @@ export function createCustomerRegistrationService(
           userId: account.id,
           staffId: null,
           surface: 'customer',
-          ipHash: input.ipHash,
-          userAgent: input.userAgent,
+          ipHash: seed.ipHash,
+          userAgent: seed.userAgent,
         },
         conn,
       );
@@ -113,7 +135,7 @@ export function createCustomerRegistrationService(
         user_id: account.id,
         venue_id: venueId,
         email: account.email,
-        consents: JSON.stringify(input.consents),
+        consents: JSON.stringify(seed.consents),
       });
       return session.sessionId;
     });
@@ -135,8 +157,34 @@ export function createCustomerRegistrationService(
         return sendAccountExists(account);
       }
 
-      const sessionId = await createAccount(input, account, passwordHash);
+      const sessionId = await createAccount({
+        account,
+        passwordHash,
+        emailVerifiedAt: null,
+        consents: input.consents,
+        ipHash: input.ipHash,
+        userAgent: input.userAgent,
+      });
       if (sessionId === null) return sendAccountExists(account);
+      return { outcome: 'created', account, sessionId };
+    },
+
+    async registerVerified(input) {
+      const account: CustomerAccount = {
+        id: newId(),
+        email: input.email,
+        displayName: input.displayName,
+        locale: input.locale,
+      };
+      const sessionId = await createAccount({
+        account,
+        passwordHash: null,
+        emailVerifiedAt: now(),
+        consents: {},
+        ipHash: input.ipHash,
+        userAgent: input.userAgent,
+      });
+      if (sessionId === null) return { outcome: 'taken' };
       return { outcome: 'created', account, sessionId };
     },
   };

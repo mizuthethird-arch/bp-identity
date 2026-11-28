@@ -14,6 +14,7 @@ import {
   type StaffRecord,
 } from './repositories/staff.repository.js';
 import type { SessionService } from './session.service.js';
+import type { SessionAuthMethod } from './repositories/session.repository.js';
 
 export type LoginError = { kind: 'invalid_credentials' } | { kind: 'no_staff_access' };
 
@@ -82,8 +83,7 @@ export async function loginStaff(
   password: string,
   context: LoginContext,
 ): Promise<LoginResult> {
-  const { pool, sessions, audit } = deps;
-  const now = deps.now ?? ((): Date => new Date());
+  const { pool, audit } = deps;
 
   const user = await findActiveUserByEmail(pool, email.trim().toLowerCase());
   // Always verify, even for unknown emails (timing-safe).
@@ -105,15 +105,36 @@ export async function loginStaff(
     return { ok: false, error: { kind: 'no_staff_access' } };
   }
 
-  const at = now();
-  // The session, the last-login marks and the audit row commit together, or not at all.
-  const created = await withTransaction(pool, async (conn) => {
+  const sessionId = await openStaffSession(deps, user, staff, context, 'password');
+  return {
+    ok: true,
+    sessionId,
+    user: toLoginUser(user),
+    staff: toLoginStaff(staff),
+  };
+}
+
+/**
+ * Opens a panel session for an active staff member. The session, the last-login marks and the
+ * audit entry commit together, or not at all.
+ */
+export async function openStaffSession(
+  deps: LoginDeps,
+  user: UserRecord,
+  staff: StaffRecord,
+  context: LoginContext,
+  authMethod: SessionAuthMethod,
+): Promise<string> {
+  const { pool, sessions, audit } = deps;
+  const at = (deps.now ?? ((): Date => new Date()))();
+  return withTransaction(pool, async (conn) => {
     const session = await sessions.create(
       {
         userId: user.id,
         staffId: staff.id,
         ipHash: context.ipHash,
         userAgent: context.userAgent,
+        authMethod,
       },
       conn,
     );
@@ -129,21 +150,14 @@ export async function loginStaff(
       },
       conn,
     );
-    return session;
+    return session.sessionId;
   });
-
-  return {
-    ok: true,
-    sessionId: created.sessionId,
-    user: toLoginUser(user),
-    staff: toLoginStaff(staff),
-  };
 }
 
-function toLoginUser(user: UserRecord): LoginUser {
+export function toLoginUser(user: UserRecord): LoginUser {
   return { id: user.id, email: user.email, displayName: user.displayName };
 }
 
-function toLoginStaff(staff: StaffRecord): LoginStaff {
+export function toLoginStaff(staff: StaffRecord): LoginStaff {
   return { id: staff.id, venueId: staff.venueId, role: staff.roleKey };
 }
