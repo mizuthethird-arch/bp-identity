@@ -1,4 +1,4 @@
-import type { RowDataPacket } from 'mysql2';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import type { Db } from '../../db/transaction.js';
 import type { DbPool } from '../../db/pool.js';
 
@@ -126,6 +126,20 @@ export async function insertCustomerUser(db: Db, user: NewCustomerUser): Promise
     if (isDuplicateKey(error)) return false;
     throw error;
   }
+}
+
+/**
+ * Clears the password of an account whose email nobody has verified, and marks the email verified,
+ * in one statement. Answers false when the email was already verified, so nothing changed.
+ */
+export async function clearUnverifiedPassword(db: Db, userId: string, at: Date): Promise<boolean> {
+  const [result] = await db.execute<ResultSetHeader>(
+    `UPDATE users
+        SET password_hash = NULL, email_verified_at = ?, updated_at = ?
+      WHERE id = ? AND email_verified_at IS NULL`,
+    [at, at, userId],
+  );
+  return result.affectedRows === 1;
 }
 
 export async function markLastLogin(db: Db, userId: string, at: Date): Promise<void> {

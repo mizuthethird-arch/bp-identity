@@ -8,6 +8,7 @@ import { renderCustomerAccountExists } from '../mail/templates/customer-account-
 import type { MailLocale } from '../mail/templates/layout.js';
 import { checkPasswordPolicy, type PasswordProblem } from './password-policy.js';
 import type { SessionService } from './session.service.js';
+import type { SessionAuthMethod } from './repositories/session.repository.js';
 import { findActiveUserByEmail, insertCustomerUser } from './repositories/user.repository.js';
 
 export interface CustomerConsents {
@@ -76,6 +77,8 @@ interface NewAccount {
   account: CustomerAccount;
   passwordHash: string | null;
   emailVerifiedAt: Date | null;
+  /** How the session that opens the account was authenticated. */
+  authMethod: SessionAuthMethod;
   consents: object;
   ipHash: Buffer | null;
   userAgent: string | null;
@@ -126,6 +129,7 @@ export function createCustomerRegistrationService(
           userId: account.id,
           staffId: null,
           surface: 'customer',
+          authMethod: seed.authMethod,
           ipHash: seed.ipHash,
           userAgent: seed.userAgent,
         },
@@ -161,6 +165,7 @@ export function createCustomerRegistrationService(
         account,
         passwordHash,
         emailVerifiedAt: null,
+        authMethod: 'password',
         consents: input.consents,
         ipHash: input.ipHash,
         userAgent: input.userAgent,
@@ -180,6 +185,7 @@ export function createCustomerRegistrationService(
         account,
         passwordHash: null,
         emailVerifiedAt: now(),
+        authMethod: 'google',
         consents: {},
         ipHash: input.ipHash,
         userAgent: input.userAgent,

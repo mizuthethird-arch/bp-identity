@@ -17,6 +17,8 @@ import {
 const DISCOVERY_PATH = '/.well-known/openid-configuration';
 const REQUEST_TIMEOUT_MS = 5000;
 const SIGNING_ALGORITHMS = ['RS256', 'ES256'];
+/** Every id token must carry an expiry, so a token can never be replayed without a limit. */
+const REQUIRED_CLAIMS = ['exp'];
 const MAX_SUBJECT_LENGTH = 255;
 const MAX_EMAIL_LENGTH = 254;
 
@@ -24,6 +26,8 @@ export interface GoogleOidcConfig {
   issuer: string;
   clientId: string;
   clientSecret: string;
+  /** Sent with the code exchange when set. */
+  redirectUri?: string | undefined;
   /** Replaced in unit tests. Defaults to the global fetch. */
   fetch?: typeof fetch;
 }
@@ -46,6 +50,11 @@ const idTokenSchema = z.object({
 interface Endpoints {
   tokenEndpoint: string;
   keys: JWTVerifyGetKey;
+}
+
+/** A redirect is an error: the client secret and the code must never follow a Location header. */
+function noRedirect(init: RequestInit): RequestInit {
+  return { ...init, redirect: 'error' };
 }
 
 function unavailable(): never {
@@ -93,12 +102,15 @@ export function createGoogleOidcProvider(config: GoogleOidcConfig): OidcProvider
 
   async function send(url: string, init: RequestInit = {}): Promise<Response> {
     const response = await fetchImpl(url, {
-      ...init,
+      ...noRedirect(init),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     }).catch(unavailable);
     if (response.status >= 500) return unavailable();
     return response;
   }
+
+  /** The key set reads through the same fetch, with redirects refused as well. */
+  const keySetFetch: typeof fetch = (input, init) => fetchImpl(input, noRedirect(init ?? {}));
 
   async function discover(): Promise<Endpoints> {
     const response = await send(`${issuer}${DISCOVERY_PATH}`);
@@ -108,7 +120,7 @@ export function createGoogleOidcProvider(config: GoogleOidcConfig): OidcProvider
       tokenEndpoint: document.data.token_endpoint,
       keys: withKeyErrorsClassified(
         createRemoteJWKSet(new URL(document.data.jwks_uri), {
-          [customFetch]: fetchImpl,
+          [customFetch]: keySetFetch,
           timeoutDuration: REQUEST_TIMEOUT_MS,
         }),
       ),
@@ -120,6 +132,18 @@ export function createGoogleOidcProvider(config: GoogleOidcConfig): OidcProvider
     return endpoints;
   }
 
+  function tokenRequestBody(exchange: OidcCodeExchange): URLSearchParams {
+    const body = new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: exchange.code,
+      code_verifier: exchange.codeVerifier,
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
+    });
+    if (config.redirectUri !== undefined) body.set('redirect_uri', config.redirectUri);
+    return body;
+  }
+
   async function exchangeForIdToken(
     exchange: OidcCodeExchange,
     tokenEndpoint: string,
@@ -127,13 +151,7 @@ export function createGoogleOidcProvider(config: GoogleOidcConfig): OidcProvider
     const response = await send(tokenEndpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-      body: new URLSearchParams({
-        grant_type: 'authorization_code',
-        code: exchange.code,
-        code_verifier: exchange.codeVerifier,
-        client_id: config.clientId,
-        client_secret: config.clientSecret,
-      }),
+      body: tokenRequestBody(exchange),
     });
     if (!response.ok) return null;
     const token = tokenResponseSchema.safeParse(await readJson(response));
@@ -151,6 +169,7 @@ export function createGoogleOidcProvider(config: GoogleOidcConfig): OidcProvider
         issuer,
         audience: config.clientId,
         algorithms: SIGNING_ALGORITHMS,
+        requiredClaims: REQUIRED_CLAIMS,
       }));
     } catch (error) {
       if (error instanceof OidcUnavailableError) throw error;
@@ -174,8 +193,9 @@ export function googleOidcConfig(env: {
   GOOGLE_ISSUER?: string | undefined;
   GOOGLE_CLIENT_ID?: string | undefined;
   GOOGLE_CLIENT_SECRET?: string | undefined;
+  GOOGLE_REDIRECT_URI?: string | undefined;
 }): GoogleOidcConfig | null {
   const { GOOGLE_ISSUER: issuer, GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: secret } = env;
   if (issuer === undefined || clientId === undefined || secret === undefined) return null;
-  return { issuer, clientId, clientSecret: secret };
+  return { issuer, clientId, clientSecret: secret, redirectUri: env.GOOGLE_REDIRECT_URI };
 }

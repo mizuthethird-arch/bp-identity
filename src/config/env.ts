@@ -51,8 +51,8 @@ const commaList = z
 const LOOPBACK_HOSTS: ReadonlyArray<string> = ['127.0.0.1', 'localhost'];
 const LOOPBACK_OR_HTTPS_MESSAGE = 'must use https, or a loopback host for local tests';
 
-/** The client secret travels to the issuer, so the issuer must be https or loopback. */
-function isSecureIssuer(value: string): boolean {
+/** Google's client secret and authorization codes travel to these URLs, so they must be https or loopback. */
+function isSecureUrl(value: string): boolean {
   if (!URL.canParse(value)) return false;
   const url = new URL(value);
   return url.protocol === 'https:' || LOOPBACK_HOSTS.includes(url.hostname);
@@ -164,9 +164,11 @@ const envSchema = z
     RABBITMQ_URL: z.url().optional(),
     SERVICE_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(300),
     /** Google sign-in is on only when all three GOOGLE_* variables are set. */
-    GOOGLE_ISSUER: z.url().refine(isSecureIssuer, LOOPBACK_OR_HTTPS_MESSAGE).optional(),
+    GOOGLE_ISSUER: z.url().refine(isSecureUrl, LOOPBACK_OR_HTTPS_MESSAGE).optional(),
     GOOGLE_CLIENT_ID: z.string().min(1).optional(),
     GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
+    /** Sent with the code exchange when set. Must match the redirect URI registered with Google. */
+    GOOGLE_REDIRECT_URI: z.url().refine(isSecureUrl, LOOPBACK_OR_HTTPS_MESSAGE).optional(),
   })
   .transform(({ JWT_SIGNING_KEYS, COOKIE_NAME_PREFIX, ...rest }) => ({
     ...rest,

@@ -1,3 +1,4 @@
+import type { RowDataPacket } from 'mysql2';
 import type { Db } from '../../db/transaction.js';
 import type { DbPool } from '../../db/pool.js';
 import { toUserRecord, type UserRecord, type UserRow } from './user.repository.js';
@@ -27,6 +28,23 @@ export async function findLinkedUser(
 
   const row = rows[0];
   return row ? toUserRecord(row) : null;
+}
+
+/** True when the user already holds a link of this provider to a subject other than the given one. */
+export async function hasOtherSubjectLink(
+  pool: DbPool,
+  provider: string,
+  userId: string,
+  subject: string,
+): Promise<boolean> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT 1
+       FROM oauth_identities
+      WHERE provider = ? AND user_id = ? AND subject <> ?
+      LIMIT 1`,
+    [provider, userId, subject],
+  );
+  return rows.length > 0;
 }
 
 /**

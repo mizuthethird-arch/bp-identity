@@ -1,5 +1,6 @@
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import type { DbPool } from '../../db/pool.js';
+import type { Db } from '../../db/transaction.js';
 
 export interface RefreshTokenRecord {
   id: string;
@@ -116,12 +117,8 @@ export async function revokeRefreshFamily(
 }
 
 /** Revokes every live refresh token of every session of one person. */
-export async function revokeRefreshTokensByUser(
-  pool: DbPool,
-  userId: string,
-  at: Date,
-): Promise<number> {
-  const [result] = await pool.execute<ResultSetHeader>(
+export async function revokeRefreshTokensByUser(db: Db, userId: string, at: Date): Promise<number> {
+  const [result] = await db.execute<ResultSetHeader>(
     `UPDATE refresh_tokens rt
        JOIN sessions s ON s.id = rt.session_id
         SET rt.revoked_at = ?

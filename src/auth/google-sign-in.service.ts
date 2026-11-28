@@ -18,8 +18,18 @@ import {
 } from './login.service.js';
 import type { SessionService } from './session.service.js';
 import { findActiveStaffByUserId, type StaffRecord } from './repositories/staff.repository.js';
-import { findLinkedUser, insertOauthIdentity } from './repositories/oauth-identity.repository.js';
-import { findActiveUserByEmail, type UserRecord } from './repositories/user.repository.js';
+import {
+  findLinkedUser,
+  hasOtherSubjectLink,
+  insertOauthIdentity,
+} from './repositories/oauth-identity.repository.js';
+import { revokeRefreshTokensByUser } from './repositories/refresh-token.repository.js';
+import { revokeSessionsByUser } from './repositories/session.repository.js';
+import {
+  clearUnverifiedPassword,
+  findActiveUserByEmail,
+  type UserRecord,
+} from './repositories/user.repository.js';
 
 const PROVIDER = 'google';
 const DISPLAY_NAME_MAX = 80;
@@ -89,10 +99,17 @@ function profileOf(user: CustomerProfile): CustomerProfile {
   return { id: user.id, email: user.email, displayName: user.displayName, locale: user.locale };
 }
 
+/** An account a verified identity reaches. `bySubject` is false when only the email matched. */
+interface Match {
+  user: UserRecord;
+  bySubject: boolean;
+}
+
 /**
  * Google sign-in for the customer app (pwa) and the staff panel. A person is matched by the
  * subject Google reports first, then by the email Google verified. The email never links an
- * account to a provider subject unless the account may sign in on that surface.
+ * account to a provider subject unless the account may sign in on that surface, holds no other
+ * Google subject, and, for a customer with an unverified email, its password is first removed.
  */
 export function createGoogleSignInService(deps: GoogleSignInDeps): GoogleSignInService {
   const { pool } = deps;
@@ -100,9 +117,11 @@ export function createGoogleSignInService(deps: GoogleSignInDeps): GoogleSignInS
   const customerDeps: CustomerLoginDeps = { pool, sessions: deps.sessions, audit: deps.audit };
 
   /** The account a verified identity belongs to: the one it is linked to, else the one with its email. */
-  async function accountOf(identity: OidcIdentity): Promise<UserRecord | null> {
+  async function matchOf(identity: OidcIdentity): Promise<Match | null> {
     const linked = await findLinkedUser(pool, PROVIDER, identity.subject);
-    return linked ?? findActiveUserByEmail(pool, normaliseEmail(identity.email));
+    if (linked !== null) return { user: linked, bySubject: true };
+    const byEmail = await findActiveUserByEmail(pool, normaliseEmail(identity.email));
+    return byEmail === null ? null : { user: byEmail, bySubject: false };
   }
 
   /** Links the identity to a user and answers the user that owns the link after the insert. */
@@ -117,6 +136,20 @@ export function createGoogleSignInService(deps: GoogleSignInDeps): GoogleSignInS
     return findLinkedUser(pool, PROVIDER, identity.subject);
   }
 
+  /**
+   * Removes the password of an account whose email nobody verified, marks the email verified and
+   * ends every session and refresh token it holds, in one transaction. A verified account is left alone.
+   */
+  async function neutraliseUnverified(userId: string): Promise<void> {
+    const at = new Date();
+    await withTransaction(pool, async (conn) => {
+      const cleared = await clearUnverifiedPassword(conn, userId, at);
+      if (!cleared) return;
+      await revokeRefreshTokensByUser(conn, userId, at);
+      await revokeSessionsByUser(conn, userId, at);
+    });
+  }
+
   async function customerSession(
     user: UserRecord | null,
     input: GoogleSignInInput,
@@ -126,14 +159,29 @@ export function createGoogleSignInService(deps: GoogleSignInDeps): GoogleSignInS
     return { outcome: 'customer', sessionId, account: profileOf(user) };
   }
 
+  /**
+   * Links a verified email to an open customer account the identity does not reach by subject.
+   * The account must not hold another Google subject. An unverified password is neutralised first.
+   */
+  async function linkCustomerByEmail(
+    identity: OidcIdentity,
+    input: GoogleSignInInput,
+    user: UserRecord,
+  ): Promise<GoogleSignInResult> {
+    if (!isOpenCustomer(user)) return INVALID;
+    if (await hasOtherSubjectLink(pool, PROVIDER, user.id, identity.subject)) return INVALID;
+    await neutraliseUnverified(user.id);
+    return customerSession(await linkTo(identity, user.id), input);
+  }
+
   /** A racing sign-up created this email first, so the account it made is the one to sign in. */
   async function signInAfterRace(
     identity: OidcIdentity,
     input: GoogleSignInInput,
   ): Promise<GoogleSignInResult> {
     const winner = await findActiveUserByEmail(pool, normaliseEmail(identity.email));
-    if (winner === null || !isOpenCustomer(winner)) return INVALID;
-    return customerSession(await linkTo(identity, winner.id), input);
+    if (winner === null) return INVALID;
+    return linkCustomerByEmail(identity, input, winner);
   }
 
   async function registerCustomer(
@@ -160,10 +208,10 @@ export function createGoogleSignInService(deps: GoogleSignInDeps): GoogleSignInS
     identity: OidcIdentity,
     input: GoogleSignInInput,
   ): Promise<GoogleSignInResult> {
-    const account = await accountOf(identity);
-    if (account === null) return registerCustomer(identity, input);
-    if (!isOpenCustomer(account)) return INVALID;
-    return customerSession(await linkTo(identity, account.id), input);
+    const match = await matchOf(identity);
+    if (match === null) return registerCustomer(identity, input);
+    if (match.bySubject) return customerSession(match.user, input);
+    return linkCustomerByEmail(identity, input, match.user);
   }
 
   async function publishSignedIn(staff: StaffRecord): Promise<void> {
@@ -201,11 +249,17 @@ export function createGoogleSignInService(deps: GoogleSignInDeps): GoogleSignInS
     identity: OidcIdentity,
     input: GoogleSignInInput,
   ): Promise<GoogleSignInResult> {
-    const account = await accountOf(identity);
-    if (account === null) return NO_PANEL_ACCESS;
-    if (account.isLocked) return INVALID;
-    if ((await findActiveStaffByUserId(pool, account.id)) === null) return NO_PANEL_ACCESS;
-    return staffSession(await linkTo(identity, account.id), input);
+    const match = await matchOf(identity);
+    if (match === null) return NO_PANEL_ACCESS;
+    if (match.user.isLocked) return INVALID;
+    if ((await findActiveStaffByUserId(pool, match.user.id)) === null) return NO_PANEL_ACCESS;
+    if (
+      !match.bySubject &&
+      (await hasOtherSubjectLink(pool, PROVIDER, match.user.id, identity.subject))
+    ) {
+      return INVALID;
+    }
+    return staffSession(await linkTo(identity, match.user.id), input);
   }
 
   return {
