@@ -16,12 +16,15 @@ export interface AuthLimits {
   pin: RequestHandler;
   refresh: RequestHandler;
   pair: RequestHandler;
+  customerRegister: RequestHandler;
+  customerLogin: RequestHandler;
+  customerForgot: RequestHandler;
 }
 
 /**
- * The limits of every unauthenticated staff auth route, counted in a store shared by all
- * API instances. Login and PIN count failed answers only, so a busy venue IP is not locked
- * by correct sign-ins.
+ * The limits of every unauthenticated auth route, staff and customer, counted in a store
+ * shared by all API instances. Login and PIN count failed answers only, so a busy venue IP
+ * is not locked by correct sign-ins.
  */
 export function createAuthLimits(store: RateLimitStore, deviceCookieName: string): AuthLimits {
   const email = byBodyField('email');
@@ -63,6 +66,24 @@ export function createAuthLimits(store: RateLimitStore, deviceCookieName: string
     ]),
     pair: rateLimit(store, [
       { name: 'pair-ip', limit: 5, windowMs: FIFTEEN_MINUTES_MS, key: byIp, failuresOnly: true },
+    ]),
+    customerRegister: rateLimit(store, [
+      { name: 'customer-register-ip', limit: 10, windowMs: HOUR_MS, key: byIp },
+      { name: 'customer-register-email', limit: 3, windowMs: HOUR_MS, key: email },
+    ]),
+    customerLogin: rateLimit(store, [
+      { name: 'customer-login-ip', limit: 10, windowMs: MINUTE_MS, key: byIp, failuresOnly: true },
+      {
+        name: 'customer-login-email',
+        limit: 5,
+        windowMs: FIFTEEN_MINUTES_MS,
+        key: email,
+        failuresOnly: true,
+      },
+    ]),
+    customerForgot: rateLimit(store, [
+      { name: 'customer-forgot-ip', limit: 10, windowMs: FIFTEEN_MINUTES_MS, key: byIp },
+      { name: 'customer-forgot-email', limit: 3, windowMs: HOUR_MS, key: email },
     ]),
   };
 }

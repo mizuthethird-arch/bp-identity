@@ -9,8 +9,10 @@ import {
   touchSession,
   type SessionAuthMethod,
   type SessionRecord,
+  type SessionSurface,
 } from './repositories/session.repository.js';
 import { findStaffById } from './repositories/staff.repository.js';
+import { isUserOpen } from './repositories/user.repository.js';
 
 export interface SessionServiceDeps {
   pool: DbPool;
@@ -22,10 +24,13 @@ export interface SessionServiceDeps {
 
 export interface CreateSessionInput {
   userId: string;
-  staffId: string;
+  /** Null for a customer session. */
+  staffId: string | null;
   ipHash: Buffer | null;
   userAgent: string | null;
   authMethod?: SessionAuthMethod;
+  /** Defaults to the staff panel. */
+  surface?: SessionSurface;
 }
 
 export interface CreatedSession {
@@ -43,6 +48,8 @@ export interface SessionService {
   revokeAllForUser(userId: string): Promise<number>;
   isActive(sessionId: string, staffId: string): Promise<boolean>;
   isStaffDeactivated(sessionId: string, staffId: string): Promise<boolean>;
+  /** Per-request liveness check for a customer: the session is live, belongs to this customer and the account is open. */
+  isCustomerActive(sessionId: string, userId: string): Promise<boolean>;
 }
 
 export function createSessionService(deps: SessionServiceDeps): SessionService {
@@ -69,7 +76,7 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
         id: sessionId,
         userId: input.userId,
         staffId: input.staffId,
-        surface: 'panel',
+        surface: input.surface ?? 'panel',
         authMethod: input.authMethod ?? 'password',
         expiresAt,
         lastSeenAt: issuedAt,
@@ -115,6 +122,14 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
 
       const staff = await findStaffById(pool, staffId);
       return staff !== null;
+    },
+
+    async isCustomerActive(sessionId, userId) {
+      const session = await findActive(sessionId);
+      if (session === null || session.userId !== userId || session.surface !== 'customer') {
+        return false;
+      }
+      return isUserOpen(pool, userId);
     },
 
     /** True when the session is live and belongs to this staff member, who is no longer active. */

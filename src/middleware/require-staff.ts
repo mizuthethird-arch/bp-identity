@@ -44,7 +44,7 @@ declare global {
   }
 }
 
-const SESSION_EXPIRED_BODY = {
+export const SESSION_EXPIRED_BODY = {
   error: { code: 'session_expired', message: 'Session expired' },
 } as const;
 

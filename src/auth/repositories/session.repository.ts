@@ -2,13 +2,14 @@ import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import type { Db } from '../../db/transaction.js';
 import type { DbPool } from '../../db/pool.js';
 
-export type SessionSurface = 'panel';
+export type SessionSurface = 'panel' | 'customer';
 export type SessionAuthMethod = 'password' | 'pin' | 'google' | 'magic_link';
 
 export interface NewSession {
   id: string;
   userId: string;
-  staffId: string;
+  /** Null for a customer session, which has no staff membership. */
+  staffId: string | null;
   surface: SessionSurface;
   authMethod: SessionAuthMethod;
   expiresAt: Date;
@@ -20,7 +21,7 @@ export interface NewSession {
 export interface SessionRecord {
   id: string;
   userId: string;
-  staffId: string;
+  staffId: string | null;
   surface: SessionSurface;
   authMethod: SessionAuthMethod;
   expiresAt: Date;
@@ -33,7 +34,7 @@ export interface SessionRecord {
 interface SessionRow extends RowDataPacket {
   id: string;
   user_id: string;
-  staff_id: string;
+  staff_id: string | null;
   surface: SessionSurface;
   auth_method: SessionAuthMethod;
   expires_at: Date;
@@ -173,6 +174,39 @@ export async function revokeSessionsByUser(
   );
 
   return result.affectedRows;
+}
+
+export interface CustomerSessionRecord {
+  id: string;
+  createdAt: Date;
+  lastSeenAt: Date;
+}
+
+interface CustomerSessionRow extends RowDataPacket {
+  id: string;
+  created_at: Date;
+  last_seen_at: Date;
+}
+
+/** The customer's sessions that are neither revoked nor expired, most recently used first. */
+export async function listLiveCustomerSessions(
+  pool: DbPool,
+  userId: string,
+  at: Date,
+): Promise<CustomerSessionRecord[]> {
+  const [rows] = await pool.execute<CustomerSessionRow[]>(
+    `SELECT id, created_at, last_seen_at
+       FROM sessions
+      WHERE user_id = ? AND surface = 'customer' AND revoked_at IS NULL AND expires_at > ?
+      ORDER BY last_seen_at DESC`,
+    [userId, at],
+  );
+
+  return rows.map((row) => ({
+    id: row.id,
+    createdAt: row.created_at,
+    lastSeenAt: row.last_seen_at,
+  }));
 }
 
 export interface SessionStaffRecord {

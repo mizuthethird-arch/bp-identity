@@ -1,12 +1,13 @@
 import argon2 from 'argon2';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { AuditLogger } from '../audit/audit-logger.js';
-import { withTransaction } from '../db/transaction.js';
+import { withTransaction, type Db } from '../db/transaction.js';
 import type { DbPool } from '../db/pool.js';
 import type { Mailer } from '../mail/mailer.js';
+import { renderCustomerPasswordReset } from '../mail/templates/customer-password-reset.js';
 import { renderStaffPasswordChanged } from '../mail/templates/staff-password-changed.js';
 import { renderStaffPasswordReset } from '../mail/templates/staff-password-reset.js';
-import type { MailLocale } from '../mail/templates/layout.js';
+import type { MailLocale, RenderedMail } from '../mail/templates/layout.js';
 import { checkPasswordPolicy, type PasswordProblem } from './password-policy.js';
 import {
   recordAuthAttempt,
@@ -24,8 +25,11 @@ import {
   revokeUserSessions,
   setPasswordHash,
 } from './repositories/password-reset.repository.js';
-import { findActiveUserByEmail, findUserById } from './repositories/user.repository.js';
-import { findActiveStaffByUserId } from './repositories/staff.repository.js';
+import {
+  findActiveUserByEmail,
+  findUserById,
+  type UserRecord,
+} from './repositories/user.repository.js';
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -35,11 +39,16 @@ const FORGOT_PER_IP_PER_WINDOW = 10;
 const RESET_PER_IP_PER_WINDOW = 20;
 const WINDOW_MS = 15 * MINUTE_MS;
 
+/** Staff reset their panel password; customers reset their customer app password. */
+export type ResetAudience = 'staff' | 'customer';
+
 export interface PasswordResetServiceDeps {
   pool: DbPool;
   mailer: Mailer;
-  /** Base URL of the staff panel, without a trailing slash. */
-  panelUrl: string;
+  /** Base URL of the app that shows the reset form, without a trailing slash. */
+  appUrl: string;
+  /** Defaults to staff: a staff account needs an active membership, a customer account kind customer. */
+  audience?: ResetAudience;
   audit: AuditLogger;
   now?: () => Date;
   newId?: () => string;
@@ -89,11 +98,24 @@ function normaliseEmail(email: string): string {
  */
 export function createPasswordResetService(deps: PasswordResetServiceDeps): PasswordResetService {
   const { pool, mailer, audit } = deps;
-  const panelUrl = deps.panelUrl.replace(/\/$/, '');
+  const appUrl = deps.appUrl.replace(/\/$/, '');
+  const audience = deps.audience ?? 'staff';
   const now = deps.now ?? ((): Date => new Date());
   const newId = deps.newId ?? randomUUID;
   const randomToken = deps.randomToken ?? ((): string => randomBytes(32).toString('base64url'));
   const resetTtlMs = deps.resetTtlMs ?? 30 * MINUTE_MS;
+
+  /** True when this account may use a reset link of this audience. */
+  async function mayUseLink(db: Db, user: UserRecord): Promise<boolean> {
+    if (audience === 'customer') return user.kind === 'customer';
+    return hasActiveStaffMembership(db, user.id);
+  }
+
+  function renderResetMail(locale: MailLocale, link: string): RenderedMail {
+    return audience === 'customer'
+      ? renderCustomerPasswordReset(locale, link)
+      : renderStaffPasswordReset(locale, link);
+  }
 
   async function recordAttempt(
     kind: 'password_reset',
@@ -139,8 +161,7 @@ export function createPasswordResetService(deps: PasswordResetServiceDeps): Pass
 
     const user = await findActiveUserByEmail(pool, email);
     if (!user) return 'not_sent';
-    const staff = await findActiveStaffByUserId(pool, user.id);
-    if (!staff) return 'not_sent';
+    if (!(await mayUseLink(pool, user))) return 'not_sent';
 
     const token = randomToken();
     await withTransaction(pool, async (conn) => {
@@ -154,7 +175,7 @@ export function createPasswordResetService(deps: PasswordResetServiceDeps): Pass
       });
     });
 
-    const mail = renderStaffPasswordReset(input.locale, `${panelUrl}/auth/reset#token=${token}`);
+    const mail = renderResetMail(input.locale, `${appUrl}/auth/reset#token=${token}`);
     await mailer.send({
       to: user.email,
       subject: mail.subject,
@@ -198,7 +219,7 @@ export function createPasswordResetService(deps: PasswordResetServiceDeps): Pass
       const locked = await findPasswordReset(conn, tokenHash, at, true);
       if (!locked) return 'invalid_link';
       if (!locked.isOpen) return 'link_expired';
-      if (!(await hasActiveStaffMembership(conn, user.id))) return 'no_access';
+      if (!(await mayUseLink(conn, user))) return 'no_access';
 
       await setPasswordHash(conn, user.id, passwordHash, at);
       await markPasswordResetUsed(conn, locked.id, at);
@@ -214,6 +235,7 @@ export function createPasswordResetService(deps: PasswordResetServiceDeps): Pass
     if (outcome === 'link_expired') return { ok: false, reason: 'link_expired' };
     if (outcome === 'no_access') return { ok: false, reason: 'no_panel_access' };
 
+    if (audience === 'customer') return { ok: true };
     const notice = renderStaffPasswordChanged(input.locale);
     await mailer.send({
       to: user.email,

@@ -1,7 +1,6 @@
 import { decodeProtectedHeader, importJWK, jwtVerify, SignJWT, type JWK } from 'jose';
 
 const ALGORITHM = 'ES256';
-const AUDIENCE = 'staff';
 const AMR_VALUES: ReadonlyArray<StaffAccessClaims['amr']> = [
   'password',
   'google',
@@ -45,11 +44,18 @@ function findKey(keys: ReadonlyArray<SigningKey>, kid: string): SigningKey | und
   return keys.find((key) => key.kid === kid);
 }
 
-export async function signStaffAccessToken(
-  claims: StaffAccessClaims,
+export interface CustomerAccessClaims {
+  /** user id */
+  sub: string;
+  /** session id (sessions.id) */
+  sid: string;
+}
+
+async function signClaims(
+  claims: Record<string, unknown>,
   config: StaffTokenConfig,
   ttlSeconds: number,
-  now: Date = new Date(),
+  now: Date,
 ): Promise<string> {
   const signing = findKey(config.keys, config.activeKid);
   if (!signing) {
@@ -60,11 +66,55 @@ export async function signStaffAccessToken(
   return new SignJWT({ ...claims })
     .setProtectedHeader({ alg: ALGORITHM, kid: config.activeKid, typ: 'JWT' })
     .setIssuer(config.issuer)
-    .setAudience(AUDIENCE)
+    .setAudience(config.audience)
     .setIssuedAt(iat)
     .setNotBefore(iat)
     .setExpirationTime(iat + ttlSeconds)
     .sign(privateKey);
+}
+
+/** The verified payload when the token is authentic, unexpired and for this config's audience. */
+async function verifyClaims(
+  token: string,
+  config: StaffTokenConfig,
+  now: Date,
+): Promise<Record<string, unknown> | null> {
+  try {
+    const header = decodeProtectedHeader(token);
+    if (header.alg !== ALGORITHM || typeof header.kid !== 'string') return null;
+    const key = findKey(config.keys, header.kid);
+    if (!key) return null;
+
+    const publicKey = await importJWK(key.publicJwk, ALGORITHM);
+    const { payload } = await jwtVerify(token, publicKey, {
+      algorithms: [ALGORITHM],
+      issuer: config.issuer,
+      audience: config.audience,
+      clockTolerance: config.clockSkewSeconds,
+      currentDate: now,
+    });
+    return { ...payload };
+  } catch {
+    return null;
+  }
+}
+
+export function signStaffAccessToken(
+  claims: StaffAccessClaims,
+  config: StaffTokenConfig,
+  ttlSeconds: number,
+  now: Date = new Date(),
+): Promise<string> {
+  return signClaims({ ...claims }, config, ttlSeconds, now);
+}
+
+export function signCustomerAccessToken(
+  claims: CustomerAccessClaims,
+  config: StaffTokenConfig,
+  ttlSeconds: number,
+  now: Date = new Date(),
+): Promise<string> {
+  return signClaims({ ...claims }, config, ttlSeconds, now);
 }
 
 function isNonEmptyString(value: unknown): value is string {
@@ -80,41 +130,37 @@ export async function verifyStaffAccessToken(
   config: StaffTokenConfig,
   now: Date = new Date(),
 ): Promise<StaffAccessClaims | null> {
-  try {
-    const header = decodeProtectedHeader(token);
-    if (header.alg !== ALGORITHM || typeof header.kid !== 'string') return null;
-    const key = findKey(config.keys, header.kid);
-    if (!key) return null;
+  const claims = await verifyClaims(token, config, now);
+  if (claims === null) return null;
 
-    const publicKey = await importJWK(key.publicJwk, ALGORITHM);
-    const { payload } = await jwtVerify(token, publicKey, {
-      algorithms: [ALGORITHM],
-      issuer: config.issuer,
-      audience: AUDIENCE,
-      clockTolerance: config.clockSkewSeconds,
-      currentDate: now,
-    });
+  const required = ['sub', 'sid', 'stf', 'vid', 'rol'] as const;
+  if (!required.every((name) => isNonEmptyString(claims[name]))) return null;
+  if (claims['dev'] !== undefined && typeof claims['dev'] !== 'string') return null;
+  const amr = claims['amr'];
+  if (!AMR_VALUES.some((value) => value === amr)) return null;
 
-    const claims: Record<string, unknown> = { ...payload };
-    const required = ['sub', 'sid', 'stf', 'vid', 'rol'] as const;
-    if (!required.every((name) => isNonEmptyString(claims[name]))) return null;
-    if (claims['dev'] !== undefined && typeof claims['dev'] !== 'string') return null;
-    const amr = claims['amr'];
-    if (!AMR_VALUES.some((value) => value === amr)) return null;
+  const result: StaffAccessClaims = {
+    sub: String(claims['sub']),
+    sid: String(claims['sid']),
+    stf: String(claims['stf']),
+    vid: String(claims['vid']),
+    rol: String(claims['rol']),
+    amr: amr as StaffAccessClaims['amr'],
+  };
+  if (typeof claims['dev'] === 'string') result.dev = claims['dev'];
+  return result;
+}
 
-    const result: StaffAccessClaims = {
-      sub: String(claims['sub']),
-      sid: String(claims['sid']),
-      stf: String(claims['stf']),
-      vid: String(claims['vid']),
-      rol: String(claims['rol']),
-      amr: amr as StaffAccessClaims['amr'],
-    };
-    if (typeof claims['dev'] === 'string') result.dev = claims['dev'];
-    return result;
-  } catch {
-    return null;
-  }
+/** The customer claims when the token is authentic and for this config's (customer) audience. */
+export async function verifyCustomerAccessToken(
+  token: string,
+  config: StaffTokenConfig,
+  now: Date = new Date(),
+): Promise<CustomerAccessClaims | null> {
+  const claims = await verifyClaims(token, config, now);
+  if (claims === null) return null;
+  if (!isNonEmptyString(claims['sub']) || !isNonEmptyString(claims['sid'])) return null;
+  return { sub: claims['sub'], sid: claims['sid'] };
 }
 
 /** Public JWK set for publishing. Keys carry their kid; private members are stripped defensively. */

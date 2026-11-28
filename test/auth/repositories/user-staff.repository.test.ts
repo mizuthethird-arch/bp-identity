@@ -50,6 +50,8 @@ const userRow = {
   password_hash: '$argon2id$hash',
   display_name: 'Ana',
   is_locked: 0,
+  kind: 'staff',
+  locale: 'es',
 };
 
 const staffRow = {
@@ -68,6 +70,8 @@ describe('findActiveUserByEmail', () => {
       passwordHash: '$argon2id$hash',
       displayName: 'Ana',
       isLocked: false,
+      kind: 'staff',
+      locale: 'es',
     });
   });
 

@@ -203,6 +203,8 @@ describe('parseEnv', () => {
       const env = parseEnv(validSource);
       expect(env.JWT_ISSUER).toBe('bar-praza-api');
       expect(env.JWT_AUDIENCE_STAFF).toBe('staff');
+      expect(env.JWT_AUDIENCE_CUSTOMER).toBe('customer');
+      expect(env.CUSTOMER_URL).toBe('http://127.0.0.1:5284');
       expect(env.JWT_CLOCK_SKEW_SECONDS).toBe(30);
       expect(env.STAFF_ACCESS_TTL_SECONDS).toBe(900);
       expect(env.STAFF_REFRESH_TTL_SECONDS).toBe(43200);
@@ -210,6 +212,12 @@ describe('parseEnv', () => {
       expect(env.COOKIE_SECURE).toBe(true);
       expect(env.COOKIE_NAME_PREFIX).toBe('');
       expect(env.CSRF_ALLOWED_ORIGINS).toEqual([]);
+    });
+
+    it('rejects a customer audience equal to the staff audience', () => {
+      expect(() =>
+        parseEnv({ ...validSource, JWT_AUDIENCE_STAFF: 'shared', JWT_AUDIENCE_CUSTOMER: 'shared' }),
+      ).toThrow(/JWT_AUDIENCE_CUSTOMER/);
     });
 
     it('defaults COOKIE_NAME_PREFIX to __Host- in production', () => {

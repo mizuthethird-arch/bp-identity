@@ -6,7 +6,13 @@ import type { Env } from './config/env.js';
 import { createStaffAuthRouter } from './routes/staff-auth.js';
 import { createStaffAdminRouter } from './routes/staff-admin.js';
 import { createDevicesRouter } from './routes/devices.js';
-import { createStaffPasswordRouter } from './routes/staff-password.js';
+import { createPasswordResetRouter } from './routes/password-reset.js';
+import {
+  customerPasswordResetRequest,
+  staffPasswordResetRequest,
+} from './auth/dto/password-reset.dto.js';
+import { createCustomerAuthRouter } from './routes/customer-auth.js';
+import { createCustomerMeRouter } from './routes/customer-me.js';
 import { createKeysRouter } from './routes/keys.js';
 import { createSessionService } from './auth/session.service.js';
 import { createRefreshTokenService } from './auth/refresh-token.service.js';
@@ -20,10 +26,14 @@ import { createStaffAdminService } from './auth/staff-admin.service.js';
 import { createRoleAdminService } from './auth/role-admin.service.js';
 import { createDevicePairingService } from './auth/device-pairing.service.js';
 import { createDeviceAdminService } from './auth/device-admin.service.js';
+import { createCustomerRegistrationService } from './auth/customer-registration.service.js';
+import { createCustomerAccountService } from './auth/customer-account.service.js';
 import { createMailerFromEnv, type Mailer } from './mail/mailer.js';
 import { createPermissionCache } from './auth/permissions.js';
 import { createAuditLogger } from './audit/audit-logger.js';
 import { importSigningKey } from './auth/signing-keys.js';
+import { verifyCustomerAccessToken } from './auth/staff-token.js';
+import { requireCustomer } from './middleware/require-customer.js';
 import { cookieSpec } from './auth/cookies.js';
 import type { ServiceClient } from './auth/service-token.service.js';
 import { createAuthLimits } from './middleware/auth-limits.js';
@@ -65,7 +75,7 @@ export function createApp({
     pins,
     sessionCapMs: env.STAFF_REMEMBERED_REFRESH_TTL_SECONDS * 1000,
   });
-  const staffMailer = mailer ?? createMailerFromEnv(env);
+  const outboundMailer = mailer ?? createMailerFromEnv(env);
   const audit = createAuditLogger(logger, env.VENUE_ID);
   const keys = env.signingKeys.map(importSigningKey);
   const signing = {
@@ -75,6 +85,8 @@ export function createApp({
     audience: env.JWT_AUDIENCE_STAFF,
     clockSkewSeconds: env.JWT_CLOCK_SKEW_SECONDS,
   };
+  const customerSigning = { ...signing, audience: env.JWT_AUDIENCE_CUSTOMER };
+  const customerAccount = createCustomerAccountService({ pool, sessions });
 
   return createService({
     serviceName: 'bp-identity',
@@ -106,7 +118,7 @@ export function createApp({
           pins,
           invitations: createStaffInvitationService({
             pool,
-            mailer: staffMailer,
+            mailer: outboundMailer,
             panelUrl: env.PANEL_URL,
             audit,
           }),
@@ -116,7 +128,7 @@ export function createApp({
           devices,
           magicLinks: createMagicLinkService({
             pool,
-            mailer: staffMailer,
+            mailer: outboundMailer,
             codePepper: env.MAGIC_LINK_CODE_PEPPER,
             sessions,
             devices,
@@ -164,16 +176,67 @@ export function createApp({
         }),
       );
       app.use(
-        createStaffPasswordRouter({
+        createPasswordResetRouter({
+          basePath: '/api/v1/staff/auth',
+          resetRequest: staffPasswordResetRequest,
           limits,
           service: createPasswordResetService({
             pool,
-            mailer: staffMailer,
-            panelUrl: env.PANEL_URL,
+            mailer: outboundMailer,
+            appUrl: env.PANEL_URL,
             audit,
           }),
           csrfAllowedOrigins: csrfOrigins,
           cookiePrefix: env.COOKIE_NAME_PREFIX,
+        }),
+      );
+      app.use(
+        createCustomerAuthRouter({
+          limits,
+          sessions,
+          refreshTokens: createRefreshTokenService({ pool }),
+          registration: createCustomerRegistrationService({
+            pool,
+            mailer: outboundMailer,
+            sessions,
+            venueId: env.VENUE_ID,
+            customerUrl: env.CUSTOMER_URL,
+          }),
+          loginDeps: { pool, sessions, audit },
+          cookies: cookieOptions,
+          signing: customerSigning,
+          accessTtlSeconds: env.STAFF_ACCESS_TTL_SECONDS,
+          refreshTtlSeconds: env.STAFF_REFRESH_TTL_SECONDS,
+          csrfAllowedOrigins: csrfOrigins,
+        }),
+      );
+      app.use(
+        createPasswordResetRouter({
+          basePath: '/api/v1/auth',
+          resetRequest: customerPasswordResetRequest,
+          limits: { forgot: limits.customerForgot, reset: limits.reset },
+          service: createPasswordResetService({
+            pool,
+            mailer: outboundMailer,
+            appUrl: env.CUSTOMER_URL,
+            audience: 'customer',
+            audit,
+          }),
+          csrfAllowedOrigins: csrfOrigins,
+          cookiePrefix: env.COOKIE_NAME_PREFIX,
+        }),
+      );
+      app.use(
+        createCustomerMeRouter({
+          pool,
+          requireCustomer: requireCustomer({
+            accessCookieName: cookieSpec('customer_access', cookieOptions).name,
+            verifyAccess: (token) => verifyCustomerAccessToken(token, customerSigning),
+            isSessionActive: (sessionId, userId) => sessions.isCustomerActive(sessionId, userId),
+          }),
+          account: customerAccount,
+          cookies: cookieOptions,
+          csrfAllowedOrigins: csrfOrigins,
         }),
       );
     },
