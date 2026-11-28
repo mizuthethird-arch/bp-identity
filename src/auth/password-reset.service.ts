@@ -1,3 +1,4 @@
+import { unlinkRememberedDevicesOfUser } from './repositories/staff-admin.repository.js';
 import argon2 from 'argon2';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { AuditLogger } from '../audit/audit-logger.js';
@@ -225,6 +226,7 @@ export function createPasswordResetService(deps: PasswordResetServiceDeps): Pass
       await markPasswordResetUsed(conn, locked.id, at);
       await revokeUserRefreshTokens(conn, user.id, at);
       await revokeUserSessions(conn, user.id, at);
+      await unlinkRememberedDevicesOfUser(conn, user.id);
       await invalidateOpenResets(conn, user.id, at);
       await invalidateOpenMagicLinks(conn, user.id, at);
       await audit.record({ type: 'password.reset', userId: user.id }, conn);
