@@ -19,9 +19,9 @@ interface CountRow extends RowDataPacket {
 export async function recordAuthAttempt(pool: DbPool, a: NewAuthAttempt): Promise<void> {
   await pool.execute(
     `INSERT INTO auth_attempts
-       (id, kind, subject_key, ip_hash, outcome, created_at)
-     VALUES (UUID(), ?, ?, ?, ?, ?)`,
-    [a.kind, a.subjectKey, a.ipHash, a.outcome, a.at],
+       (id, kind, subject_hash, ip_hash, outcome, created_at, success)
+     VALUES (UUID(), ?, ?, ?, ?, ?, ?)`,
+    [a.kind, a.subjectKey, a.ipHash, a.outcome, a.at, a.outcome === 'success' ? 1 : 0],
   );
 }
 
@@ -39,7 +39,7 @@ export async function lastAttemptAt(
   const [rows] = await pool.query<LastAttemptRow[]>(
     `SELECT MAX(created_at) AS last_at
        FROM auth_attempts
-      WHERE kind = ? AND outcome = ? AND subject_key = ?`,
+      WHERE kind = ? AND outcome = ? AND subject_hash = ?`,
     [kind, outcome, subjectKey],
   );
   // MAX over no rows is one row holding NULL.
@@ -74,7 +74,7 @@ export async function countRecentFailures(
   const [rows] = await pool.query<CountRow[]>(
     `SELECT COUNT(*) AS total
        FROM auth_attempts
-      WHERE subject_key = ? AND created_at >= ? AND outcome LIKE 'fail%'`,
+      WHERE subject_hash = ? AND created_at >= ? AND outcome LIKE 'fail%'`,
     [subjectKey, since],
   );
 
@@ -93,7 +93,7 @@ export async function countRequestsForSubject(
   const [rows] = await pool.query<CountRow[]>(
     `SELECT COUNT(*) AS total
        FROM auth_attempts
-      WHERE kind = ? AND outcome = ? AND subject_key = ? AND created_at >= ?`,
+      WHERE kind = ? AND outcome = ? AND subject_hash = ? AND created_at >= ?`,
     [kind, outcome, subjectKey, since],
   );
   // COUNT(*) always returns exactly one row.

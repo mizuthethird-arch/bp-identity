@@ -131,10 +131,10 @@ describe('permission catalog and default grants', () => {
 
   it('grants the owner role every permission', async () => {
     const [rows] = await pool.query<RowDataPacket[]>(
-      'SELECT permission FROM role_permissions WHERE role_id = ?',
+      'SELECT permission_key FROM role_permissions WHERE role_id = ?',
       [ROLE_ID],
     );
-    expect(rows.map((r) => String(r['permission'])).sort()).toEqual(
+    expect(rows.map((r) => String(r['permission_key'])).sort()).toEqual(
       PERMISSION_CATALOG.map((p) => p.key).sort(),
     );
   });
@@ -142,10 +142,10 @@ describe('permission catalog and default grants', () => {
   it('gives the floor and kitchen roles their default permissions only', async () => {
     const grants = async (roleId: string): Promise<string[]> => {
       const [rows] = await pool.query<RowDataPacket[]>(
-        'SELECT permission FROM role_permissions WHERE role_id = ? ORDER BY permission',
+        'SELECT permission_key FROM role_permissions WHERE role_id = ? ORDER BY permission_key',
         [roleId],
       );
-      return rows.map((r) => String(r['permission']));
+      return rows.map((r) => String(r['permission_key']));
     };
     expect(await grants(FLOOR_ROLE_ID)).toEqual(FLOOR_PERMISSIONS);
     expect(await grants(KITCHEN_ROLE_ID)).toEqual(KITCHEN_PERMISSIONS);

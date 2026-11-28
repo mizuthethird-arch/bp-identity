@@ -54,7 +54,7 @@ async function cleanOwner(): Promise<void> {
     OWNER,
   ]);
   await pool.query(
-    `DELETE FROM device_tokens WHERE remembered_staff_id IN (SELECT id FROM staff_members WHERE user_id IN (SELECT id FROM users WHERE email = ?))`,
+    `DELETE FROM devices WHERE remembered_staff_id IN (SELECT id FROM staff_members WHERE user_id IN (SELECT id FROM users WHERE email = ?))`,
     [OWNER],
   );
   await pool.query(
@@ -93,10 +93,10 @@ beforeAll(async () => {
 beforeEach(async () => {
   logLines.length = 0;
   await pool.query("DELETE FROM auth_attempts WHERE kind = 'pin_self'");
-  await pool.query('DELETE FROM device_tokens WHERE remembered_staff_id = ?', [ownerStaffId]);
+  await pool.query('DELETE FROM devices WHERE remembered_staff_id = ?', [ownerStaffId]);
   await pool.query('DELETE FROM staff_pins WHERE staff_id = ?', [ownerStaffId]);
   await pool.query(
-    `INSERT INTO staff_pins (staff_id, pin_hash, failed_attempts, locked_until)
+    `INSERT INTO staff_pins (staff_id, pin_hash, failed_count, locked_until)
      VALUES (?, ?, 0, NULL)`,
     [ownerStaffId, Buffer.from(await argon2.hash(CURRENT_PIN), 'utf8')],
   );
@@ -180,7 +180,7 @@ async function unlockWith(device: string, pin: string): Promise<request.Response
 
 async function pinRow(): Promise<RowDataPacket | undefined> {
   const [rows] = await pool.query<RowDataPacket[]>(
-    'SELECT failed_attempts, locked_until FROM staff_pins WHERE staff_id = ?',
+    'SELECT failed_count, locked_until FROM staff_pins WHERE staff_id = ?',
     [ownerStaffId],
   );
   return rows[0];
@@ -201,7 +201,7 @@ describe('PUT /api/v1/staff/me/pin', () => {
   it('answers 204, clears the lockout, and the new PIN unlocks the remembered device', async () => {
     const session = await passwordSession();
     await pool.query(
-      'UPDATE staff_pins SET failed_attempts = 5, locked_until = ? WHERE staff_id = ?',
+      'UPDATE staff_pins SET failed_count = 5, locked_until = ? WHERE staff_id = ?',
       [new Date(Date.now() + 15 * 60 * 1000), ownerStaffId],
     );
 
@@ -210,7 +210,7 @@ describe('PUT /api/v1/staff/me/pin', () => {
     expect(res.headers['set-cookie']).toBeUndefined();
 
     const row = await pinRow();
-    expect(Number(row?.['failed_attempts'])).toBe(0);
+    expect(Number(row?.['failed_count'])).toBe(0);
     expect(row?.['locked_until']).toBeNull();
 
     expect((await unlockWith(session.device, CURRENT_PIN)).status).toBe(401);
@@ -220,7 +220,7 @@ describe('PUT /api/v1/staff/me/pin', () => {
   it('clears the device PIN lock as well', async () => {
     const session = await passwordSession();
     await pool.query(
-      `UPDATE device_tokens SET pin_failed_count = 5, pin_locked_until = ?
+      `UPDATE devices SET pin_failed_count = 5, pin_locked_until = ?
         WHERE remembered_staff_id = ?`,
       [new Date(Date.now() + 15 * 60 * 1000), ownerStaffId],
     );
@@ -230,7 +230,7 @@ describe('PUT /api/v1/staff/me/pin', () => {
     ).toBe(204);
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT pin_failed_count, pin_locked_until FROM device_tokens
+      `SELECT pin_failed_count, pin_locked_until FROM devices
         WHERE remembered_staff_id = ?`,
       [ownerStaffId],
     );
@@ -258,7 +258,7 @@ describe('PUT /api/v1/staff/me/pin', () => {
       expect(res.body).toHaveProperty('error.code', 'weak_pin');
       expect((res.body as { error: { reasons: string[] } }).error.reasons).toContain(reason);
     }
-    expect(Number((await pinRow())?.['failed_attempts'])).toBe(0);
+    expect(Number((await pinRow())?.['failed_count'])).toBe(0);
   });
 
   it('answers 400 when the body has no new_pin field', async () => {

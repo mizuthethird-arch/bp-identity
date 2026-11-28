@@ -34,12 +34,22 @@ interface RefreshTokenRow extends RowDataPacket {
   replaced_by: string | null;
 }
 
+/** Stores the token with the device of its session. created_at is the issue time. */
 export async function insertRefreshToken(pool: DbPool, token: NewRefreshToken): Promise<void> {
   await pool.execute(
     `INSERT INTO refresh_tokens
-       (id, session_id, family_id, token_hash, issued_at, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [token.id, token.sessionId, token.familyId, token.tokenHash, token.issuedAt, token.expiresAt],
+       (id, session_id, family_id, token_hash, issued_at, expires_at, device_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, (SELECT device_id FROM sessions WHERE id = ?), ?)`,
+    [
+      token.id,
+      token.sessionId,
+      token.familyId,
+      token.tokenHash,
+      token.issuedAt,
+      token.expiresAt,
+      token.sessionId,
+      token.issuedAt,
+    ],
   );
 }
 

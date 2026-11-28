@@ -33,7 +33,9 @@ describe('insertRefreshToken', () => {
     expect(query).not.toHaveBeenCalled();
     const [sql, params] = execute.mock.calls[0] as [string, unknown[]];
     expect(sql).toContain('INSERT INTO refresh_tokens');
-    expect(sql).toContain('VALUES (?, ?, ?, ?, ?, ?)');
+    expect(sql).toContain(
+      'VALUES (?, ?, ?, ?, ?, ?, (SELECT device_id FROM sessions WHERE id = ?), ?)',
+    );
     expect(sql).not.toContain(baseToken.tokenHash.toString('hex'));
     expect(params).toEqual([
       baseToken.id,
@@ -42,7 +44,21 @@ describe('insertRefreshToken', () => {
       baseToken.tokenHash,
       baseToken.issuedAt,
       baseToken.expiresAt,
+      baseToken.sessionId,
+      baseToken.issuedAt,
     ]);
+  });
+
+  it('copies the device of the session and sets created_at to issued_at', async () => {
+    const execute = vi.fn().mockResolvedValue([{}, []]);
+
+    await insertRefreshToken(makeFakePool(execute, vi.fn()), baseToken);
+
+    const [sql, params] = execute.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain('device_id');
+    expect(sql).toContain('created_at');
+    expect(sql).toContain('sessions');
+    expect(params).toContain(baseToken.issuedAt);
   });
 });
 

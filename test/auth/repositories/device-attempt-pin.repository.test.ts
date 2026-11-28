@@ -44,6 +44,7 @@ const VENUE_ID = '11111111-1111-1111-1111-111111111111';
 const AT = new Date('2026-11-07T10:00:00.000Z');
 const LOCK = new Date('2026-11-07T10:15:00.000Z');
 const HASH = Buffer.from('$argon2id$v=19$m=65536,t=3,p=4$salt$hash', 'utf8');
+const SETTER_ID = '66666666-6666-4666-8666-666666666666';
 
 describe('staff-pin.repository', () => {
   describe('findStaffPin', () => {
@@ -51,7 +52,7 @@ describe('staff-pin.repository', () => {
       const row = {
         staff_id: STAFF_ID,
         pin_hash: HASH,
-        failed_attempts: 3,
+        failed_count: 3,
         locked_until: LOCK,
       } as unknown as RowDataPacket;
       const fake = makeFakePool([[row], []]);
@@ -70,11 +71,11 @@ describe('staff-pin.repository', () => {
       expect(params).toEqual([STAFF_ID]);
     });
 
-    it('maps a missing locked_until to null and coerces failed_attempts to number', async () => {
+    it('maps a missing locked_until to null and coerces failed_count to number', async () => {
       const row = {
         staff_id: STAFF_ID,
         pin_hash: HASH,
-        failed_attempts: '0',
+        failed_count: '0',
       } as unknown as RowDataPacket;
       const fake = makeFakePool([[row], []]);
 
@@ -91,24 +92,24 @@ describe('staff-pin.repository', () => {
 
   describe('recordPinFailure', () => {
     it('increments the counter, sets the lock, then returns the re-read count', async () => {
-      const countRow = { failed_attempts: 5 } as unknown as RowDataPacket;
+      const countRow = { failed_count: 5 } as unknown as RowDataPacket;
       const fake = makeFakePool([[countRow], []]);
 
       await expect(recordPinFailure(fake.pool, STAFF_ID, AT, LOCK)).resolves.toBe(5);
 
       const update = callOf(fake.execute);
       expect(update.sql).toContain('UPDATE staff_pins');
-      expect(update.sql).toContain('failed_attempts = failed_attempts + 1');
+      expect(update.sql).toContain('failed_count = failed_count + 1');
       expect(update.sql).toContain('locked_until = ?');
       expect(update.params).toEqual([LOCK, AT, STAFF_ID]);
 
       const select = callOf(fake.query);
-      expect(select.sql).toContain('SELECT failed_attempts');
+      expect(select.sql).toContain('SELECT failed_count');
       expect(select.params).toEqual([STAFF_ID]);
     });
 
     it('passes a null lock through when the threshold is not reached', async () => {
-      const countRow = { failed_attempts: 1 } as unknown as RowDataPacket;
+      const countRow = { failed_count: 1 } as unknown as RowDataPacket;
       const fake = makeFakePool([[countRow], []]);
 
       await expect(recordPinFailure(fake.pool, STAFF_ID, AT, null)).resolves.toBe(1);
@@ -128,7 +129,7 @@ describe('staff-pin.repository', () => {
 
       const { sql, params } = callOf(fake.execute);
       expect(sql).toContain('UPDATE staff_pins');
-      expect(sql).toContain('failed_attempts = 0');
+      expect(sql).toContain('failed_count = 0');
       expect(sql).toContain('locked_until = NULL');
       expect(sql).toContain('WHERE staff_id = ?');
       expect(params).toEqual([AT, STAFF_ID]);
@@ -144,7 +145,26 @@ describe('staff-pin.repository', () => {
       expect(sql).toContain('INSERT INTO staff_pins');
       expect(sql).toContain('ON DUPLICATE KEY UPDATE');
       expect(sql).toContain('pin_hash = VALUES(pin_hash)');
-      expect(params).toEqual([STAFF_ID, HASH, AT]);
+      expect(params).toEqual([STAFF_ID, HASH, AT, AT, null]);
+    });
+
+    it('stores set_at and the id of the person who set the PIN', async () => {
+      const fake = makeFakePool();
+      await setStaffPinHash(fake.pool, STAFF_ID, HASH, AT, SETTER_ID);
+
+      const { sql, params } = callOf(fake.execute);
+      expect(sql).toContain('set_at');
+      expect(sql).toContain('set_by');
+      expect(params).toEqual(expect.arrayContaining([STAFF_ID, HASH, AT, SETTER_ID]));
+    });
+
+    it('leaves set_by null when no setter is given', async () => {
+      const fake = makeFakePool();
+      await setStaffPinHash(fake.pool, STAFF_ID, HASH, AT);
+
+      const { params } = callOf(fake.execute);
+      expect(params).toContain(null);
+      expect(params).not.toContain(SETTER_ID);
     });
   });
 });
@@ -245,7 +265,7 @@ describe('auth-attempt.repository', () => {
       const { sql, params } = callOf(fake.execute);
       expect(sql).toContain('INSERT INTO auth_attempts');
       expect(sql).toContain('UUID()');
-      expect(params).toEqual(['pin', STAFF_ID, ipHash, 'fail_wrong_pin', AT]);
+      expect(params).toEqual(['pin', STAFF_ID, ipHash, 'fail_wrong_pin', AT, 0]);
     });
 
     it('passes null subject and ip through as null', async () => {
@@ -255,11 +275,58 @@ describe('auth-attempt.repository', () => {
         kind: 'refresh',
         subjectKey: null,
         ipHash: null,
+        outcome: 'success',
+        at: AT,
+      });
+
+      expect(callOf(fake.execute).params).toEqual(['refresh', null, null, 'success', AT, 1]);
+    });
+
+    it('does not write the venue, device or method columns', async () => {
+      const fake = makeFakePool();
+
+      await recordAuthAttempt(fake.pool, {
+        kind: 'pin',
+        subjectKey: STAFF_ID,
+        ipHash: null,
+        outcome: 'success',
+        at: AT,
+      });
+
+      const { sql, params } = callOf(fake.execute);
+      expect(sql).not.toContain('venue_id');
+      expect(sql).not.toContain('device_id');
+      expect(sql).not.toContain('method');
+      expect(params).toEqual(['pin', STAFF_ID, null, 'success', AT, 1]);
+    });
+
+    it('sets success 1 only when the outcome is exactly success', async () => {
+      const fake = makeFakePool();
+
+      await recordAuthAttempt(fake.pool, {
+        kind: 'login',
+        subjectKey: STAFF_ID,
+        ipHash: null,
         outcome: 'ok',
         at: AT,
       });
 
-      expect(callOf(fake.execute).params).toEqual(['refresh', null, null, 'ok', AT]);
+      expect(callOf(fake.execute).params).toEqual(['login', STAFF_ID, null, 'ok', AT, 0]);
+    });
+
+    it('stores success 0 for a failure outcome', async () => {
+      const fake = makeFakePool();
+
+      await recordAuthAttempt(fake.pool, {
+        kind: 'login',
+        subjectKey: STAFF_ID,
+        ipHash: null,
+        outcome: 'fail_password',
+        at: AT,
+      });
+
+      const { params } = callOf(fake.execute);
+      expect(params).toEqual(['login', STAFF_ID, null, 'fail_password', AT, 0]);
     });
   });
 
@@ -271,7 +338,7 @@ describe('auth-attempt.repository', () => {
 
       const { sql, params } = callOf(fake.query);
       expect(sql).toContain('COUNT(*)');
-      expect(sql).toContain("subject_key = ? AND created_at >= ? AND outcome LIKE 'fail%'");
+      expect(sql).toContain("subject_hash = ? AND created_at >= ? AND outcome LIKE 'fail%'");
       expect(params).toEqual([STAFF_ID, AT]);
     });
 

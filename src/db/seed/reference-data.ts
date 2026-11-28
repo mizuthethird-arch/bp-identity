@@ -307,7 +307,7 @@ export async function seedReferenceData(pool: DbPool, venueId: string): Promise<
     for (const permission of PERMISSION_CATALOG) {
       if (!permission.defaults[role]) continue;
       await pool.execute(
-        'INSERT IGNORE INTO role_permissions (role_id, permission) VALUES (?, ?)',
+        'INSERT IGNORE INTO role_permissions (role_id, permission_key) VALUES (?, ?)',
         [ROLE_IDS[role], permission.key],
       );
     }

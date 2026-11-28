@@ -38,11 +38,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await pool.query(
-    `DELETE FROM device_tokens WHERE device_id IN
-    (SELECT id FROM devices WHERE venue_id = ?)`,
-    [VENUE_ID],
-  );
   await pool.query(`DELETE FROM devices WHERE venue_id = ?`, [VENUE_ID]);
   await clearLoginFixtures(pool);
   await pool.end();

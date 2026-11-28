@@ -69,11 +69,6 @@ afterAll(async () => {
     `DELETE FROM magic_links WHERE user_id IN
     (SELECT id FROM users WHERE email LIKE '%@example.com')`,
   );
-  await pool.query(
-    `DELETE FROM device_tokens WHERE device_id IN
-    (SELECT id FROM devices WHERE venue_id = ?)`,
-    [VENUE_ID],
-  );
   await pool.query(`DELETE FROM devices WHERE venue_id = ?`, [VENUE_ID]);
   await clearLoginFixtures(pool);
   await pool.end();
@@ -111,7 +106,7 @@ function sha256(value: string): Buffer {
 /** Simulates the 2-minute cooldown passing for one email, so a second request is allowed. */
 async function passCooldown(email: string): Promise<void> {
   await pool.query(
-    "DELETE FROM auth_attempts WHERE kind = 'magic_link' AND outcome = 'requested' AND subject_key = ?",
+    "DELETE FROM auth_attempts WHERE kind = 'magic_link' AND outcome = 'requested' AND subject_hash = ?",
     [createHash('sha256').update(email, 'utf8').digest('hex')],
   );
 }
@@ -249,7 +244,7 @@ describe('POST /api/v1/staff/auth/magic-link (request)', () => {
 
   it('allows a new request for the same email once 30 seconds have passed', async () => {
     await pool.query(
-      `INSERT INTO auth_attempts (id, kind, subject_key, ip_hash, outcome, created_at)
+      `INSERT INTO auth_attempts (id, kind, subject_hash, ip_hash, outcome, created_at)
        VALUES (UUID(), 'magic_link', ?, NULL, 'requested', NOW(3) - INTERVAL 40 SECOND)`,
       [createHash('sha256').update(CUSTOMER, 'utf8').digest('hex')],
     );

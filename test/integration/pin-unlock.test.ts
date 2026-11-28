@@ -51,17 +51,12 @@ beforeAll(async () => {
 beforeEach(async () => {
   // Staff-level PIN counters carry over between tests unless cleared.
   await pool.query(
-    'UPDATE staff_pins SET failed_attempts = 0, locked_until = NULL WHERE staff_id = ?',
+    'UPDATE staff_pins SET failed_count = 0, locked_until = NULL WHERE staff_id = ?',
     [staffId],
   );
 });
 
 afterAll(async () => {
-  await pool.query(
-    `DELETE FROM device_tokens WHERE device_id IN
-    (SELECT id FROM devices WHERE venue_id = ?)`,
-    [VENUE_ID],
-  );
   await pool.query(`DELETE FROM devices WHERE venue_id = ?`, [VENUE_ID]);
   await pool.query('DELETE FROM staff_pins WHERE staff_id = ?', [staffId]);
   await clearLoginFixtures(pool);
@@ -120,14 +115,11 @@ function device(token: string): request.Test {
 
 async function setDeviceRow(token: string, columns: string, values: unknown[]): Promise<void> {
   const [rows] = await pool.query<RowDataPacket[]>(
-    'SELECT device_id FROM device_tokens WHERE token_hash = ? OR prev_token_hash = ?',
+    'SELECT id AS device_id FROM devices WHERE token_hash = ? OR prev_token_hash = ?',
     [sha256(token), sha256(token)],
   );
   const deviceId = String(rows[0]?.device_id);
-  await pool.query(`UPDATE device_tokens SET ${columns} WHERE device_id = ?`, [
-    ...values,
-    deviceId,
-  ]);
+  await pool.query(`UPDATE devices SET ${columns} WHERE id = ?`, [...values, deviceId]);
 }
 
 describe('POST /api/v1/staff/auth/pin', () => {

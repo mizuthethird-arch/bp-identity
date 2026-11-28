@@ -13,7 +13,7 @@ The browser reaches every route through the gateway at `/api/v1/...`. Identity k
 
 ## Data
 
-The identity database holds `users`, `staff_members`, `sessions`, `refresh_tokens`, `auth_attempts`, `password_resets`, `roles`, `permissions`, `role_permissions`, `devices`, `device_tokens`, `staff_pins`, `magic_links`, `magic_link_codes`, the `venues` reference (id and name only, no foreign keys to it) and the `outbox`. Audit events go to the outbox as `audit.entry`; bp-ops stores them.
+The identity database holds `users`, `staff_members`, `sessions`, `refresh_tokens`, `auth_attempts`, `password_resets`, `roles`, `permissions`, `role_permissions`, `devices` (with the remembered-device token state), `staff_pins`, `magic_links`, `magic_link_codes` (and the `magic_links_with_codes` view), the `venues` reference (id and name only, no foreign keys to it) and the `outbox`. Audit events go to the outbox as `audit.entry`; bp-ops stores them.
 
 `pnpm migrate up` runs the migrations in `migrations/`. `pnpm seed` creates the default venue, its roles and the development staff accounts. For dev data from the monolith, run `scripts/copy-from-legacy.ts` in bp-platform.
 

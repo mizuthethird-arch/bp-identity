@@ -38,11 +38,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await pool.query(
-    `DELETE FROM device_tokens WHERE device_id IN
-    (SELECT id FROM devices WHERE venue_id = ?)`,
-    [VENUE_ID],
-  );
   await pool.query(`DELETE FROM devices WHERE venue_id = ?`, [VENUE_ID]);
   await clearLoginFixtures(pool);
   await pool.end();
@@ -84,7 +79,7 @@ async function rememberDevice(): Promise<string> {
 
 async function deviceIdOf(token: string): Promise<string> {
   const [rows] = await pool.query<RowDataPacket[]>(
-    'SELECT device_id FROM device_tokens WHERE token_hash = ? OR prev_token_hash = ?',
+    'SELECT id AS device_id FROM devices WHERE token_hash = ? OR prev_token_hash = ?',
     [sha256(token), sha256(token)],
   );
   return String(rows[0]?.device_id);

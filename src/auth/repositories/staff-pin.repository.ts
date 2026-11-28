@@ -12,17 +12,17 @@ export interface StaffPinRecord {
 interface StaffPinRow extends RowDataPacket {
   staff_id: string;
   pin_hash: Buffer;
-  failed_attempts: number | string; // aggregates/INT may arrive as a string
+  failed_count: number | string; // aggregates/INT may arrive as a string
   locked_until: Date | null;
 }
 
-interface FailedAttemptsRow extends RowDataPacket {
-  failed_attempts: number | string;
+interface FailedCountRow extends RowDataPacket {
+  failed_count: number | string;
 }
 
 export async function findStaffPin(pool: DbPool, staffId: string): Promise<StaffPinRecord | null> {
   const [rows] = await pool.query<StaffPinRow[]>(
-    `SELECT staff_id, pin_hash, failed_attempts, locked_until
+    `SELECT staff_id, pin_hash, failed_count, locked_until
        FROM staff_pins
       WHERE staff_id = ?
       LIMIT 1`,
@@ -37,7 +37,7 @@ export async function findStaffPin(pool: DbPool, staffId: string): Promise<Staff
   return {
     staffId: row.staff_id,
     pinHash: row.pin_hash,
-    failedAttempts: Number(row.failed_attempts),
+    failedAttempts: Number(row.failed_count),
     lockedUntil: row.locked_until ?? null,
   };
 }
@@ -54,15 +54,15 @@ export async function recordPinFailure(
 ): Promise<number> {
   await pool.execute(
     `UPDATE staff_pins
-        SET failed_attempts = failed_attempts + 1,
+        SET failed_count = failed_count + 1,
             locked_until = ?,
             updated_at = ?
       WHERE staff_id = ?`,
     [lockUntil, at, staffId],
   );
 
-  const [rows] = await pool.query<FailedAttemptsRow[]>(
-    `SELECT failed_attempts
+  const [rows] = await pool.query<FailedCountRow[]>(
+    `SELECT failed_count
        FROM staff_pins
       WHERE staff_id = ?
       LIMIT 1`,
@@ -74,13 +74,13 @@ export async function recordPinFailure(
     return 0;
   }
 
-  return Number(row.failed_attempts);
+  return Number(row.failed_count);
 }
 
 export async function resetPinFailures(pool: Db, staffId: string, at: Date): Promise<void> {
   await pool.execute(
     `UPDATE staff_pins
-        SET failed_attempts = 0,
+        SET failed_count = 0,
             locked_until = NULL,
             updated_at = ?
       WHERE staff_id = ?`,
@@ -88,21 +88,25 @@ export async function resetPinFailures(pool: Db, staffId: string, at: Date): Pro
   );
 }
 
+/** Stores a new PIN hash and clears the lock. setBy is the person who set it, or null when unknown. */
 export async function setStaffPinHash(
   pool: Db,
   staffId: string,
   pinHash: Buffer,
   at: Date,
+  setBy?: string,
 ): Promise<void> {
   await pool.execute(
     `INSERT INTO staff_pins
-       (staff_id, pin_hash, failed_attempts, locked_until, updated_at)
-     VALUES (?, ?, 0, NULL, ?)
+       (staff_id, pin_hash, failed_count, locked_until, updated_at, set_at, set_by)
+     VALUES (?, ?, 0, NULL, ?, ?, ?)
      ON DUPLICATE KEY UPDATE
        pin_hash = VALUES(pin_hash),
-       failed_attempts = 0,
+       failed_count = 0,
        locked_until = NULL,
-       updated_at = VALUES(updated_at)`,
-    [staffId, pinHash, at],
+       updated_at = VALUES(updated_at),
+       set_at = VALUES(set_at),
+       set_by = VALUES(set_by)`,
+    [staffId, pinHash, at, at, setBy ?? null],
   );
 }

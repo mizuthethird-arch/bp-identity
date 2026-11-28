@@ -71,17 +71,12 @@ beforeAll(async () => {
 beforeEach(async () => {
   await pool.query('UPDATE users SET deleted_at = NULL WHERE email = ?', [EMAIL]);
   await pool.query(
-    'UPDATE staff_pins SET failed_attempts = 0, locked_until = NULL WHERE staff_id = ?',
+    'UPDATE staff_pins SET failed_count = 0, locked_until = NULL WHERE staff_id = ?',
     [staffId],
   );
 });
 
 afterAll(async () => {
-  await pool.query(
-    `DELETE FROM device_tokens WHERE device_id IN
-    (SELECT id FROM devices WHERE venue_id = ?)`,
-    [VENUE_ID],
-  );
   await pool.query('DELETE FROM devices WHERE venue_id = ?', [VENUE_ID]);
   await pool.query('DELETE FROM staff_pins WHERE staff_id = ?', [staffId]);
   await clearLoginFixtures(pool);
