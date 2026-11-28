@@ -309,6 +309,17 @@ describe('POST /api/v1/staff/auth/invite/accept', () => {
     expect(relogin.status).toBe(200);
   });
 
+  it('lets only one of two simultaneous accepts win', async () => {
+    const token = await inviteNewPerson();
+
+    const results = await Promise.all([
+      accept({ token, password: NEW_PASSWORD, pin: '4826' }),
+      accept({ token, password: NEW_PASSWORD, pin: '4826' }),
+    ]);
+
+    expect(results.map((r) => r.status).sort()).toEqual([200, 410]);
+  });
+
   it('answers 410 for an expired link', async () => {
     const token = await inviteNewPerson();
     await pool.query(`UPDATE staff_invitations SET expires_at = ? WHERE token_hash = ?`, [
