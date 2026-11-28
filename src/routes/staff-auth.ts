@@ -41,6 +41,13 @@ import { toDeviceViewDto } from '../auth/dto/device-view.dto.js';
 import { pinRequestSchema, PIN_VALIDATION_MESSAGE } from '../auth/dto/pin-request.dto.js';
 import { switchRequestSchema, SWITCH_VALIDATION_MESSAGE } from '../auth/dto/switch-request.dto.js';
 import type { PinService } from '../auth/pin.service.js';
+import {
+  acceptInvitationSchema,
+  inviteStaffSchema,
+  ACCEPT_VALIDATION_MESSAGE,
+  INVITE_VALIDATION_MESSAGE,
+} from '../auth/dto/staff-invitation.dto.js';
+import type { StaffInvitationService } from '../auth/staff-invitation.service.js';
 import { toMeViewDto } from '../auth/dto/me-view.dto.js';
 import {
   magicLinkRequestSchema,
@@ -79,6 +86,7 @@ export interface StaffAuthRouterDeps {
   permissionsForRole: StaffAuthDeps['permissionsForRole'];
   selfPins: SelfPinService;
   pins: PinService;
+  invitations: StaffInvitationService;
 }
 
 /** Every route below mounts requestContext() or requireStaff() before its handler. */
@@ -134,6 +142,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
     permissionsForRole: deps.permissionsForRole,
   };
   const requireAuth = requireStaff(staffAuthDeps);
+  const requireStaffManager = requireStaff(staffAuthDeps, 'staff.manage');
   const requireAuthOrNoPanelAccess = requireStaff(staffAuthDeps, undefined, {
     deactivatedStaffIs403: true,
   });
@@ -919,6 +928,135 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
               { id: user.id, email: user.email, displayName: user.displayName },
               { id: target.id, venueId: target.venueId, role: target.roleKey },
               await grantFor(target.roleKey),
+            ),
+          );
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // ── POST /api/v1/staff ─────────────────────────────────────────────────────
+  // "Añadir persona": creates an inactive staff member and emails a 48 h link.
+  router.post(
+    '/api/v1/staff',
+    csrf,
+    requestContext(),
+    requireStaffManager,
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        const parsed = inviteStaffSchema.safeParse(req.body);
+        if (!parsed.success) {
+          res
+            .status(400)
+            .json({ error: { code: 'validation_error', message: INVITE_VALIDATION_MESSAGE } });
+          return;
+        }
+
+        const principal = (req as AuthenticatedRequest).staff;
+        const result = await deps.invitations.invite({
+          venueId: principal.venueId,
+          invitedBy: principal.staffId,
+          displayName: parsed.data.display_name,
+          email: parsed.data.email,
+          roleId: parsed.data.role_id,
+          locale: pickLocale(req.headers['accept-language']),
+        });
+        if (!result.ok && result.reason === 'role_not_found') {
+          res.status(422).json({ error: { code: 'role_not_found', message: 'Unknown role' } });
+          return;
+        }
+        if (!result.ok) {
+          res
+            .status(409)
+            .json({ error: { code: 'already_staff', message: 'This person already has access' } });
+          return;
+        }
+        res
+          .status(201)
+          .json({ staff_id: result.staffId, expires_at: result.expiresAt.toISOString() });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // ── POST /api/v1/staff/auth/invite/accept ──────────────────────────────────
+  // The invited person chooses a password and a PIN, becomes active and is signed in.
+  router.post(
+    '/api/v1/staff/auth/invite/accept',
+    csrf,
+    deps.limits.inviteAccept,
+    requestContext(),
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        res.setHeader('Cache-Control', 'no-store');
+        const parsed = acceptInvitationSchema.safeParse(req.body);
+        if (!parsed.success) {
+          res
+            .status(400)
+            .json({ error: { code: 'validation_error', message: ACCEPT_VALIDATION_MESSAGE } });
+          return;
+        }
+
+        const result = await deps.invitations.accept(parsed.data);
+        if (!result.ok) {
+          if (result.reason === 'weak_password') {
+            res.status(422).json({
+              error: {
+                code: 'weak_password',
+                message: 'Password does not meet the rules',
+                reasons: result.problems,
+              },
+            });
+          } else if (result.reason === 'weak_pin') {
+            res.status(422).json({
+              error: {
+                code: 'weak_pin',
+                message: 'PIN does not meet the rules',
+                reasons: result.problems,
+              },
+            });
+          } else if (result.reason === 'invalid_link') {
+            res.status(400).json({ error: { code: 'invalid_link', message: 'Link is not valid' } });
+          } else {
+            res
+              .status(410)
+              .json({ error: { code: 'link_expired', message: 'Link expired or already used' } });
+          }
+          return;
+        }
+
+        const { user, staff } = result;
+        const context = (req as ContextRequest).context;
+        const created = await deps.sessions.create({
+          userId: user.id,
+          staffId: staff.id,
+          ipHash: context.ipHash,
+          userAgent: context.userAgent,
+        });
+        await markStaffAccess(deps.pool, staff.id, new Date(), 'panel');
+        const access = await issueAccessToken({
+          sub: user.id,
+          sid: created.sessionId,
+          stf: staff.id,
+          vid: staff.venueId,
+          rol: staff.roleKey,
+          amr: 'password',
+        });
+        const refresh = await deps.refreshTokens.issue({
+          sessionId: created.sessionId,
+          ttlSeconds: deps.refreshTtlSeconds,
+        });
+        await publishSignedIn(staff.venueId, staff.id, null, 'invite');
+        setAuthCookies(res, { access, refresh: refresh.token, csrf: randomToken() });
+        res
+          .status(200)
+          .json(
+            toLoginResponseDto(
+              { id: user.id, email: user.email, displayName: user.displayName },
+              { id: staff.id, venueId: staff.venueId, role: staff.roleKey },
+              await grantFor(staff.roleKey),
             ),
           );
       } catch (error) {

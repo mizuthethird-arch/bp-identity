@@ -250,6 +250,14 @@ async function expectRestored(): Promise<void> {
   expect(await viewExists(pool, 'magic_links_with_codes')).toBe(false);
 }
 
+/** How many applied migrations sit at or after 0009, so the test stays right when later ones are added. */
+async function stepsBackToMigration(): Promise<number> {
+  const [rows] = await pool.query<NameRow[]>('SELECT name FROM schema_migrations WHERE name >= ?', [
+    MIGRATION,
+  ]);
+  return rows.length;
+}
+
 beforeAll(async () => {
   pool = createPool(env);
   await runMigrations(pool);
@@ -258,7 +266,7 @@ beforeAll(async () => {
     [MIGRATION],
   );
   if (applied.length > 0) {
-    await migrateDown(pool, 1);
+    await migrateDown(pool, await stepsBackToMigration());
   }
   await insertFixture();
 });
@@ -277,7 +285,7 @@ describe('migration 0009 keeps existing identity rows', () => {
 
   it('down: restores the 0008 columns and device_tokens with the same data', async () => {
     expect(await columnsOf(pool, 'staff_pins')).toContain('failed_count');
-    await migrateDown(pool, 1);
+    await migrateDown(pool, await stepsBackToMigration());
     await expectRestored();
   });
 
