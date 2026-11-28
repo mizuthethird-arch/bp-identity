@@ -6,6 +6,7 @@ import {
   insertRefreshToken,
   markRefreshTokenUsed,
   revokeRefreshFamily,
+  revokeRefreshTokensByUser,
   type RefreshTokenRecord,
 } from '../../src/auth/repositories/refresh-token.repository.js';
 import { createRefreshTokenService } from '../../src/auth/refresh-token.service.js';
@@ -15,6 +16,7 @@ vi.mock('../../src/auth/repositories/refresh-token.repository.js', () => ({
   findRefreshTokenByHash: vi.fn(),
   markRefreshTokenUsed: vi.fn(),
   revokeRefreshFamily: vi.fn(),
+  revokeRefreshTokensByUser: vi.fn(),
 }));
 
 const POOL = {} as DbPool;
@@ -262,5 +264,14 @@ describe('refresh-token service: revokeFamily', () => {
     expect(at).toBeInstanceOf(Date);
     expect(at?.getTime()).toBeGreaterThanOrEqual(before);
     expect(at?.getTime()).toBeLessThanOrEqual(Date.now());
+  });
+});
+
+describe('refresh-token service: revokeAllForUser', () => {
+  it('revokes every token of the person at the current time and returns the count', async () => {
+    vi.mocked(revokeRefreshTokensByUser).mockResolvedValue(6);
+
+    await expect(makeService().revokeAllForUser('user-1')).resolves.toBe(6);
+    expect(revokeRefreshTokensByUser).toHaveBeenCalledWith(POOL, 'user-1', NOW);
   });
 });

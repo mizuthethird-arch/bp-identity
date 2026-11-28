@@ -52,9 +52,10 @@ export function createApp({
   );
   const permissionCache = createPermissionCache({ pool });
   const sessions = createSessionService({ pool, sessionTtlSeconds: env.STAFF_REFRESH_TTL_SECONDS });
+  const pins = createPinService({ pool });
   const devices = createDeviceTokenService({
     pool,
-    pins: createPinService({ pool }),
+    pins,
     sessionCapMs: env.STAFF_REMEMBERED_REFRESH_TTL_SECONDS * 1000,
   });
   const staffMailer = mailer ?? createMailerFromEnv(env);
@@ -95,6 +96,7 @@ export function createApp({
         createStaffAuthRouter({
           limits,
           selfPins: createSelfPinService({ pool, audit }),
+          pins,
           pool,
           sessions,
           refreshTokens: createRefreshTokenService({ pool }),

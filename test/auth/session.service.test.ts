@@ -4,6 +4,7 @@ import {
   findSessionById,
   insertSession,
   revokeSession,
+  revokeSessionsByUser,
   touchSession,
   type SessionRecord,
 } from '../../src/auth/repositories/session.repository.js';
@@ -15,6 +16,7 @@ vi.mock('../../src/auth/repositories/session.repository.js', () => ({
   findSessionById: vi.fn(),
   touchSession: vi.fn(),
   revokeSession: vi.fn(),
+  revokeSessionsByUser: vi.fn(),
 }));
 vi.mock('../../src/auth/repositories/staff.repository.js', () => ({
   findStaffById: vi.fn(),
@@ -152,6 +154,14 @@ describe('session.service', () => {
     it('returns false when no row was revoked', async () => {
       vi.mocked(revokeSession).mockResolvedValue(false);
       await expect(makeService().revoke(SESSION_ID)).resolves.toBe(false);
+    });
+  });
+
+  describe('revokeAllForUser', () => {
+    it('ends every session of the person with the current time and returns the count', async () => {
+      vi.mocked(revokeSessionsByUser).mockResolvedValue(4);
+      await expect(makeService().revokeAllForUser(USER_ID)).resolves.toBe(4);
+      expect(revokeSessionsByUser).toHaveBeenCalledWith(POOL, USER_ID, NOW);
     });
   });
 

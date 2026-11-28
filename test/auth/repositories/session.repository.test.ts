@@ -6,6 +6,7 @@ import {
   findSessionStaffById,
   insertSession,
   revokeSession,
+  revokeSessionsByUser,
   touchSession,
   type NewSession,
 } from '../../../src/auth/repositories/session.repository.js';
@@ -227,5 +228,29 @@ describe('findSessionStaffById', () => {
   it('returns null when the session has no active staff membership', async () => {
     const execute = vi.fn().mockResolvedValue([[], []]);
     expect(await findSessionStaffById(makeFakePool(execute), sessionId)).toBeNull();
+  });
+});
+
+describe('revokeSessionsByUser', () => {
+  const at = new Date('2026-01-01T04:00:00.000Z');
+
+  it('revokes only live sessions of the person and returns how many ended', async () => {
+    const execute = vi.fn().mockResolvedValue([{ affectedRows: 3 } as ResultSetHeader, []]);
+
+    await expect(revokeSessionsByUser(makeFakePool(execute), baseSession.userId, at)).resolves.toBe(
+      3,
+    );
+
+    const [sql, params] = execute.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain('WHERE user_id = ? AND revoked_at IS NULL');
+    expect(params).toEqual([at, baseSession.userId]);
+  });
+
+  it('returns 0 when the person has no live session', async () => {
+    const execute = vi.fn().mockResolvedValue([{ affectedRows: 0 } as ResultSetHeader, []]);
+
+    await expect(revokeSessionsByUser(makeFakePool(execute), baseSession.userId, at)).resolves.toBe(
+      0,
+    );
   });
 });
