@@ -29,6 +29,30 @@ describe('insertCustomerUser', () => {
       USER.passwordHash,
       USER.displayName,
       USER.locale,
+      null,
+      USER.at,
+      USER.at,
+    ]);
+  });
+
+  it('stores the time a provider verified the email, and no password, for a Google account', async () => {
+    const execute = vi.fn(() => Promise.resolve([{ affectedRows: 1 }, []]));
+    const verifiedAt = new Date('2026-11-07T09:59:00.000Z');
+
+    await insertCustomerUser(fakeConnection(execute), {
+      ...USER,
+      passwordHash: null,
+      emailVerifiedAt: verifiedAt,
+    });
+
+    const [, params] = execute.mock.calls[0] as unknown as [string, unknown[]];
+    expect(params).toEqual([
+      USER.id,
+      USER.email,
+      null,
+      USER.displayName,
+      USER.locale,
+      verifiedAt,
       USER.at,
       USER.at,
     ]);

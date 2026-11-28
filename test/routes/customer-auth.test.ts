@@ -51,7 +51,7 @@ function appWith(overrides: Overrides = {}): express.Express {
     findByToken: vi.fn(() => Promise.resolve({ sessionId: SESSION.id, familyId: 'family' })),
     ...overrides.refreshTokens,
   } as unknown as RefreshTokenService;
-  const registration = overrides.registration ?? { register: vi.fn() };
+  const registration = overrides.registration ?? { register: vi.fn(), registerVerified: vi.fn() };
   const pool = { query: vi.fn(), ...overrides.pool } as unknown as DbPool;
   const audit = { record: vi.fn() } as unknown as AuditLogger;
 
@@ -79,7 +79,9 @@ const boom = (): Promise<never> => Promise.reject(new Error('database down'));
 
 describe('customer auth routes, failure paths', () => {
   it('forwards a failed registration to the error handler', async () => {
-    const res = await request(appWith({ registration: { register: vi.fn(boom) } }))
+    const res = await request(
+      appWith({ registration: { register: vi.fn(boom), registerVerified: vi.fn(boom) } }),
+    )
       .post('/api/v1/auth/register')
       .use(loginCsrf())
       .send({

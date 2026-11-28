@@ -20,6 +20,8 @@ export const ERROR_CODES = [
   'locked',
   'no_panel_access',
   'not_found',
+  'oidc_invalid',
+  'oidc_unavailable',
   'owner_locked_permission',
   'payload_too_large',
   'pin_not_set',

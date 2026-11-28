@@ -3,6 +3,7 @@ import type { DbPool } from '../db/pool.js';
 import { withTransaction } from '../db/transaction.js';
 import { verifyPassword, type LoginContext } from './login.service.js';
 import type { SessionService } from './session.service.js';
+import type { SessionAuthMethod } from './repositories/session.repository.js';
 import {
   findActiveUserByEmail,
   markLastLogin,
@@ -28,8 +29,7 @@ export async function loginCustomer(
   password: string,
   context: LoginContext,
 ): Promise<CustomerLoginResult> {
-  const { pool, sessions, audit } = deps;
-  const now = deps.now ?? ((): Date => new Date());
+  const { pool, audit } = deps;
 
   const user = await findActiveUserByEmail(pool, email);
   const passwordOk = await verifyPassword(user?.passwordHash ?? null, password);
@@ -47,13 +47,26 @@ export async function loginCustomer(
     return { ok: false };
   }
 
+  const sessionId = await startCustomerSession(deps, user, context, 'password');
+  return { ok: true, user, sessionId };
+}
+
+/** Opens a customer session and records the sign-in time, in one transaction. */
+export async function startCustomerSession(
+  deps: CustomerLoginDeps,
+  user: UserRecord,
+  context: LoginContext,
+  authMethod: SessionAuthMethod,
+): Promise<string> {
+  const now = deps.now ?? ((): Date => new Date());
   const at = now();
-  const sessionId = await withTransaction(pool, async (conn) => {
-    const created = await sessions.create(
+  return withTransaction(deps.pool, async (conn) => {
+    const created = await deps.sessions.create(
       {
         userId: user.id,
         staffId: null,
         surface: 'customer',
+        authMethod,
         ipHash: context.ipHash,
         userAgent: context.userAgent,
       },
@@ -62,6 +75,4 @@ export async function loginCustomer(
     await markLastLogin(conn, user.id, at);
     return created.sessionId;
   });
-
-  return { ok: true, user, sessionId };
 }

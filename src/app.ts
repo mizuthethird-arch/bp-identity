@@ -27,6 +27,9 @@ import { createRoleAdminService } from './auth/role-admin.service.js';
 import { createDevicePairingService } from './auth/device-pairing.service.js';
 import { createDeviceAdminService } from './auth/device-admin.service.js';
 import { createCustomerRegistrationService } from './auth/customer-registration.service.js';
+import { createGoogleSignInService } from './auth/google-sign-in.service.js';
+import { createGoogleOidcProvider, googleOidcConfig } from './auth/google-oidc.js';
+import { createGoogleAuthRouter } from './routes/google-auth.js';
 import { createCustomerAccountService } from './auth/customer-account.service.js';
 import { createMailerFromEnv, type Mailer } from './mail/mailer.js';
 import { createPermissionCache } from './auth/permissions.js';
@@ -87,6 +90,14 @@ export function createApp({
   };
   const customerSigning = { ...signing, audience: env.JWT_AUDIENCE_CUSTOMER };
   const customerAccount = createCustomerAccountService({ pool, sessions });
+  const customerRegistration = createCustomerRegistrationService({
+    pool,
+    mailer: outboundMailer,
+    sessions,
+    venueId: env.VENUE_ID,
+    customerUrl: env.CUSTOMER_URL,
+  });
+  const googleConfig = googleOidcConfig(env);
 
   return createService({
     serviceName: 'bp-identity',
@@ -195,16 +206,34 @@ export function createApp({
           limits,
           sessions,
           refreshTokens: createRefreshTokenService({ pool }),
-          registration: createCustomerRegistrationService({
-            pool,
-            mailer: outboundMailer,
-            sessions,
-            venueId: env.VENUE_ID,
-            customerUrl: env.CUSTOMER_URL,
-          }),
+          registration: customerRegistration,
           loginDeps: { pool, sessions, audit },
           cookies: cookieOptions,
           signing: customerSigning,
+          accessTtlSeconds: env.STAFF_ACCESS_TTL_SECONDS,
+          refreshTtlSeconds: env.STAFF_REFRESH_TTL_SECONDS,
+          csrfAllowedOrigins: csrfOrigins,
+        }),
+      );
+      app.use(
+        createGoogleAuthRouter({
+          limits,
+          signIn:
+            googleConfig === null
+              ? null
+              : createGoogleSignInService({
+                  pool,
+                  provider: createGoogleOidcProvider(googleConfig),
+                  sessions,
+                  audit,
+                  devices,
+                  registration: customerRegistration,
+                }),
+          refreshTokens: createRefreshTokenService({ pool }),
+          permissionsForRole: (roleKey: string) => permissionCache.get(roleKey),
+          staffSigning: signing,
+          customerSigning,
+          cookies: cookieOptions,
           accessTtlSeconds: env.STAFF_ACCESS_TTL_SECONDS,
           refreshTtlSeconds: env.STAFF_REFRESH_TTL_SECONDS,
           csrfAllowedOrigins: csrfOrigins,
