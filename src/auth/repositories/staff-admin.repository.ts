@@ -153,3 +153,14 @@ export async function unlinkRememberedDevices(db: Db, staffId: string): Promise<
     staffId,
   ]);
 }
+
+/** Forgets the user's staff memberships on every remembered device and clears the PIN lock. */
+export async function unlinkRememberedDevicesOfUser(db: Db, userId: string): Promise<void> {
+  await db.execute(
+    `UPDATE devices d
+       JOIN staff_members sm ON sm.id = d.remembered_staff_id
+        SET d.remembered_staff_id = NULL, d.pin_failed_count = 0, d.pin_locked_until = NULL
+      WHERE sm.user_id = ?`,
+    [userId],
+  );
+}
