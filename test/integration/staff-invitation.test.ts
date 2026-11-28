@@ -64,9 +64,8 @@ function cookieValue(lines: string[], name: string): string {
   return line === undefined ? '' : (line.slice(name.length + 1).split(';')[0] ?? '');
 }
 
-async function clearInvitees(): Promise<void> {
-  const users = `SELECT id FROM users WHERE email IN (?, ?)`;
-  const emails = [INVITEE_EMAIL, FLOOR_EMAIL];
+async function clearInvitees(emails = [INVITEE_EMAIL, FLOOR_EMAIL]): Promise<void> {
+  const users = `SELECT id FROM users WHERE email IN (${emails.map(() => '?').join(', ')})`;
   const staff = `SELECT id FROM staff_members WHERE user_id IN (${users})`;
   await pool.query(`DELETE FROM staff_invitations WHERE staff_id IN (${staff})`, emails);
   await pool.query(
@@ -76,7 +75,10 @@ async function clearInvitees(): Promise<void> {
   await pool.query(`DELETE FROM sessions WHERE user_id IN (${users})`, emails);
   await pool.query(`DELETE FROM staff_pins WHERE staff_id IN (${staff})`, emails);
   await pool.query(`DELETE FROM staff_members WHERE user_id IN (${users})`, emails);
-  await pool.query(`DELETE FROM users WHERE email IN (?, ?)`, emails);
+  await pool.query(
+    `DELETE FROM users WHERE email IN (${emails.map(() => '?').join(', ')})`,
+    emails,
+  );
 }
 
 beforeAll(async () => {
@@ -147,6 +149,7 @@ function lastToken(): string {
 }
 
 async function inviteNewPerson(email = INVITEE_EMAIL): Promise<string> {
+  await clearInvitees([email]);
   const owner = await login(OWNER_EMAIL);
   const res = await invite(owner, { display_name: 'Nueva', email, role_id: floorRoleId });
   expect(res.status).toBe(201);
