@@ -41,9 +41,10 @@ const makeApp = (): ReturnType<typeof createApp> =>
 
 async function reset(): Promise<request.Response> {
   const csrf = await request(makeApp()).get('/api/v1/staff/auth/csrf').set('Origin', ORIGIN);
-  const raw = csrf.headers['set-cookie'];
-  const line = (Array.isArray(raw) ? raw : []).find((v) => v.startsWith('bp_csrf='));
-  const token = (line ?? '').slice('bp_csrf='.length).split(';')[0] ?? '';
+  const raw: unknown = csrf.headers['set-cookie'];
+  const lines = Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : [];
+  const line = lines.find((v) => v.startsWith('bp_csrf=')) ?? '';
+  const token = line.slice('bp_csrf='.length).split(';')[0] ?? '';
   return request(makeApp())
     .post('/api/v1/staff/auth/password/reset')
     .set('Origin', ORIGIN)
