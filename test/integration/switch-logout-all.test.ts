@@ -9,7 +9,12 @@ import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
 import { createPinService } from '../../src/auth/pin.service.js';
 import { runMigrations } from '../helpers/migrate.js';
-import { seedLoginFixtures, clearLoginFixtures, ROLE_ID } from '../helpers/login-fixtures.js';
+import {
+  seedLoginFixtures,
+  clearLoginFixtures,
+  ROLE_ID,
+  VENUE_ID,
+} from '../helpers/login-fixtures.js';
 import { loginCsrf } from '../helpers/login-csrf.js';
 
 const env = parseEnv(process.env);
@@ -25,6 +30,9 @@ const COLLEAGUE_EMAIL = 'colega@example.com';
 const OUTSIDER_EMAIL = 'otro-local@example.com';
 const NO_PIN_EMAIL = 'sin-pin@example.com';
 const COLLEAGUE_PIN = '2468';
+const OWNER_PIN = '1357';
+const DEVICE_COOKIE = '__Secure-bp_dev';
+const UNLOCK = '/api/v1/staff/auth/pin';
 const ORIGIN = 'http://127.0.0.1:5283';
 const LOGIN = '/api/v1/staff/auth/login';
 const ME = '/api/v1/staff/auth/me';
@@ -33,6 +41,7 @@ const LOGOUT = '/api/v1/staff/auth/logout';
 const SWITCH = '/api/v1/staff/auth/switch';
 
 let pool: DbPool;
+let ownerStaffId: string;
 let colleagueStaffId: string;
 let outsiderStaffId: string;
 let noPinStaffId: string;
@@ -81,6 +90,7 @@ beforeAll(async () => {
        JOIN users u ON u.id = sm.user_id WHERE u.email = ?`,
     [OWNER_EMAIL],
   );
+  ownerStaffId = String(rows[0]?.id);
   const venueId = String(rows[0]?.venue_id);
 
   otherVenueId = randomUUID();
@@ -90,6 +100,7 @@ beforeAll(async () => {
   noPinStaffId = await addStaff(NO_PIN_EMAIL, venueId, 'Sin PIN');
 
   const pins = createPinService({ pool });
+  await pins.setPin(ownerStaffId, OWNER_PIN);
   await pins.setPin(colleagueStaffId, COLLEAGUE_PIN);
   await pins.setPin(outsiderStaffId, COLLEAGUE_PIN);
 });
@@ -100,6 +111,8 @@ beforeEach(async () => {
 
 afterAll(async () => {
   await clearExtraUsers();
+  await pool.query('DELETE FROM staff_pins WHERE staff_id = ?', [ownerStaffId]);
+  await pool.query('DELETE FROM devices WHERE venue_id = ?', [VENUE_ID]);
   await pool.query('DELETE FROM venues WHERE id = ?', [otherVenueId]);
   await clearLoginFixtures(pool);
   await pool.end();
@@ -367,5 +380,70 @@ describe('POST /api/v1/staff/auth/switch', () => {
       .set('Cookie', `bp_s_at=${owner.access}; bp_csrf=${owner.csrf}`)
       .send(body(colleagueStaffId, COLLEAGUE_PIN));
     expect(res.status).toBe(403);
+  });
+
+  it('works without a refresh cookie and still ends the current session', async () => {
+    const owner = await login();
+    const app = makeApp();
+
+    const res = await withCookies(request(app).post(SWITCH), {
+      access: owner.access,
+      csrf: owner.csrf,
+    }).send(body(colleagueStaffId, COLLEAGUE_PIN));
+
+    expect(res.status).toBe(200);
+    const me = await request(app).get(ME).set('Cookie', `bp_s_at=${owner.access}`);
+    expect(me.status).toBe(401);
+  });
+
+  it('leaves the refresh tokens of another session alone [SEC]', async () => {
+    const owner = await login();
+    const other = await login();
+    const app = makeApp();
+
+    await withCookies(request(app).post(SWITCH), {
+      access: owner.access,
+      refresh: other.refresh,
+      csrf: owner.csrf,
+    }).send(body(colleagueStaffId, COLLEAGUE_PIN));
+
+    const refresh = await withCookies(request(app).post(REFRESH), {
+      refresh: other.refresh,
+      csrf: other.csrf,
+    });
+    expect(refresh.status).toBe(204);
+  });
+
+  it('keeps the new session on the remembered device', async () => {
+    const app = makeApp();
+    const remembered = await request(app)
+      .post(LOGIN)
+      .use(loginCsrf())
+      .send({ email: OWNER_EMAIL, password: PASSWORD, remember_device: true });
+    const device = cookieValue(setCookies(remembered), DEVICE_COOKIE);
+    const csrf = 'switch-device-csrf';
+    const unlocked = await request(app)
+      .post(UNLOCK)
+      .set('Origin', ORIGIN)
+      .set('X-CSRF-Token', csrf)
+      .set('Cookie', `${DEVICE_COOKIE}=${device}; bp_csrf=${csrf}`)
+      .send({ pin: OWNER_PIN });
+    const lines = setCookies(unlocked);
+    const owner: Tokens = {
+      access: cookieValue(lines, 'bp_s_at'),
+      refresh: cookieValue(lines, 'bp_s_rt'),
+      csrf,
+    };
+
+    const res = await withCookies(request(app).post(SWITCH), owner).send(
+      body(colleagueStaffId, COLLEAGUE_PIN),
+    );
+
+    expect(res.status).toBe(200);
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT device_id FROM sessions WHERE staff_id = ? ORDER BY created_at DESC LIMIT 1`,
+      [colleagueStaffId],
+    );
+    expect(rows[0]?.device_id).toBeTruthy();
   });
 });
