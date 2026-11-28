@@ -447,3 +447,60 @@ describe('POST /api/v1/staff/auth/switch', () => {
     expect(rows[0]?.device_id).toBeTruthy();
   });
 });
+
+async function signedInCount(method: string, staffId: string): Promise<number> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT COUNT(*) AS n FROM outbox
+      WHERE type = 'staff.signed_in'
+        AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.data.method')) = ?
+        AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.data.staff_id')) = ?`,
+    [method, staffId],
+  );
+  return Number(rows[0]?.n);
+}
+
+describe('staff.signed_in', () => {
+  it('is published for a password sign-in', async () => {
+    const before = await signedInCount('password', ownerStaffId);
+    await login();
+    expect(await signedInCount('password', ownerStaffId)).toBe(before + 1);
+  });
+
+  it('is published for a switch, for the person who takes over', async () => {
+    const owner = await login();
+    const before = await signedInCount('switch', colleagueStaffId);
+
+    await withCookies(request(makeApp()).post(SWITCH), owner).send({
+      staff_id: colleagueStaffId,
+      pin: COLLEAGUE_PIN,
+    });
+
+    expect(await signedInCount('switch', colleagueStaffId)).toBe(before + 1);
+  });
+
+  it('is published for a PIN unlock with the device id', async () => {
+    const app = makeApp();
+    const remembered = await request(app)
+      .post(LOGIN)
+      .use(loginCsrf())
+      .send({ email: OWNER_EMAIL, password: PASSWORD, remember_device: true });
+    const device = cookieValue(setCookies(remembered), DEVICE_COOKIE);
+    const before = await signedInCount('pin', ownerStaffId);
+
+    await request(app)
+      .post(UNLOCK)
+      .set('Origin', ORIGIN)
+      .set('X-CSRF-Token', 'pin-event-csrf')
+      .set('Cookie', `${DEVICE_COOKIE}=${device}; bp_csrf=pin-event-csrf`)
+      .send({ pin: OWNER_PIN });
+
+    expect(await signedInCount('pin', ownerStaffId)).toBe(before + 1);
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT JSON_UNQUOTE(JSON_EXTRACT(payload, '$.data.device_id')) AS device_id FROM outbox
+        WHERE type = 'staff.signed_in'
+          AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.data.method')) = 'pin'
+        ORDER BY occurred_at DESC LIMIT 1`,
+    );
+    expect(rows[0]?.device_id).toBeTruthy();
+  });
+});

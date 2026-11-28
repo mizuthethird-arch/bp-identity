@@ -14,6 +14,7 @@ import {
   type StaffAuthDeps,
   type StaffPrincipal,
 } from '../middleware/require-staff.js';
+import { createOutbox } from '@barpraza/service-kit';
 import { decodeJwt } from 'jose';
 import { parseCookies } from '../middleware/cookies.js';
 import { csrfProtection } from '../middleware/csrf.js';
@@ -267,6 +268,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         }
 
         let device: string | undefined;
+        let deviceId: string | null = null;
         if (parsed.data.remember_device === true) {
           const remembered = await deps.devices.remember({
             venueId: result.staff.venueId,
@@ -275,8 +277,10 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
             existingToken: parseCookies(req.headers.cookie).get(deviceSpec.name) ?? null,
           });
           device = remembered.token;
+          deviceId = remembered.deviceId;
         }
 
+        await publishSignedIn(result.staff.venueId, result.staff.id, deviceId, 'password');
         setAuthCookies(res, { access, refresh: refresh.token, csrf: randomToken(), device });
         res
           .status(200)
@@ -506,6 +510,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           sessionId: signIn.sessionId,
           ttlSeconds: deps.refreshTtlSeconds,
         });
+        await publishSignedIn(signIn.staff.venueId, signIn.staff.id, signIn.deviceId, 'magic_link');
         setAuthCookies(res, {
           access,
           refresh: refresh.token,
@@ -666,6 +671,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           ttlSeconds: deps.refreshTtlSeconds,
         });
 
+        await publishSignedIn(staff.venueId, staff.id, device.deviceId, 'pin');
         setAuthCookies(res, {
           access,
           refresh: refresh.token,
@@ -748,6 +754,23 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
       }
     },
   );
+
+  /** Writes staff.signed_in to the outbox so ops knows who signed in where. */
+  async function publishSignedIn(
+    venueId: string,
+    staffId: string,
+    deviceId: string | null,
+    method: string,
+  ): Promise<void> {
+    await withTransaction(deps.pool, (conn) =>
+      createOutbox({ producer: 'identity', venueId }).enqueue(conn, 'staff.signed_in', {
+        staff_id: staffId,
+        device_id: deviceId,
+        method,
+        surface: 'panel',
+      }),
+    );
+  }
 
   /** Ends every session and refresh token of the person who owns the given session. */
   async function revokeEverywhere(sessionId: string): Promise<void> {
@@ -887,6 +910,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           sessionId: created.sessionId,
           ttlSeconds: deps.refreshTtlSeconds,
         });
+        await publishSignedIn(target.venueId, target.id, current.deviceId, 'switch');
         setAuthCookies(res, { access, refresh: refresh.token, csrf: randomToken() });
         res
           .status(200)
