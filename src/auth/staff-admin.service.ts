@@ -27,6 +27,7 @@ export interface StaffAdminServiceDeps {
 export interface UpdateStaffInput {
   venueId: string;
   actorStaffId: string;
+  actorRoleKey: string;
   staffId: string;
   roleId: string | undefined;
   isActive: boolean | undefined;
@@ -35,6 +36,7 @@ export interface UpdateStaffInput {
 export interface SetStaffPinInput {
   venueId: string;
   actorStaffId: string;
+  actorRoleKey: string;
   staffId: string;
   pin: string;
 }
@@ -42,20 +44,21 @@ export interface SetStaffPinInput {
 export interface RemoveStaffInput {
   venueId: string;
   actorStaffId: string;
+  actorRoleKey: string;
   staffId: string;
 }
 
 export type UpdateStaffResult =
   | { ok: true; staff: StaffMemberRecord }
-  | { ok: false; reason: 'staff_not_found' | 'role_not_found' | 'last_owner' };
+  | { ok: false; reason: 'staff_not_found' | 'role_not_found' | 'last_owner' | 'forbidden' };
 
 export type SetStaffPinResult =
   | { ok: true }
-  | { ok: false; reason: 'staff_not_found' }
+  | { ok: false; reason: 'staff_not_found' | 'forbidden' }
   | { ok: false; reason: 'weak_pin'; problems: PinProblem[] };
 
 export type RemoveStaffResult =
-  { ok: true } | { ok: false; reason: 'staff_not_found' | 'last_owner' };
+  { ok: true } | { ok: false; reason: 'staff_not_found' | 'last_owner' | 'forbidden' };
 
 export interface StaffAdminService {
   list(venueId: string): Promise<StaffMemberRecord[]>;
@@ -76,6 +79,22 @@ function removesLastOwner(
   const isActiveOwner = member.isActive && member.roleKey === ROLE_OWNER;
   const staysActiveOwner = after.isActive && after.roleKey === ROLE_OWNER;
   return isActiveOwner && !staysActiveOwner && activeOwnerIds.length <= 1;
+}
+
+/** Only an owner may change, reset the PIN of, or remove a member who holds the owner role. */
+function canManageMember(actorRoleKey: string, memberRoleKey: string): boolean {
+  return actorRoleKey === ROLE_OWNER || memberRoleKey !== ROLE_OWNER;
+}
+
+/** Only an owner may give the owner role. */
+function canAssignRole(actorRoleKey: string, roleKey: string): boolean {
+  return actorRoleKey === ROLE_OWNER || roleKey !== ROLE_OWNER;
+}
+
+/** A caller may not change their own role or activity. */
+function changesOwnAccess(input: UpdateStaffInput): boolean {
+  const touchesAccess = input.roleId !== undefined || input.isActive !== undefined;
+  return touchesAccess && input.actorStaffId === input.staffId;
 }
 
 function changedFieldsOf(input: UpdateStaffInput): string[] {
@@ -104,20 +123,26 @@ export function createStaffAdminService(deps: StaffAdminServiceDeps): StaffAdmin
     const activeOwnerIds = await lockActiveOwnerIds(conn, input.venueId);
     const member = await lockStaffOfVenue(conn, input.venueId, input.staffId, at);
     if (!member) return { ok: false, reason: 'staff_not_found' };
+    if (!canManageMember(input.actorRoleKey, member.roleKey)) {
+      return { ok: false, reason: 'forbidden' };
+    }
 
     const role =
       input.roleId === undefined
         ? { id: member.roleId, key: member.roleKey, name: member.roleName }
         : await findRoleOfVenue(conn, input.venueId, input.roleId);
     if (!role) return { ok: false, reason: 'role_not_found' };
+    if (!canAssignRole(input.actorRoleKey, role.key)) return { ok: false, reason: 'forbidden' };
 
     const isActive = input.isActive ?? member.isActive;
     if (removesLastOwner(member, activeOwnerIds, { roleKey: role.key, isActive })) {
       return { ok: false, reason: 'last_owner' };
     }
+    if (changesOwnAccess(input)) return { ok: false, reason: 'forbidden' };
 
+    const roleChanged = role.id !== member.roleId;
     await updateStaffMember(conn, member.id, role.id, isActive);
-    if (!isActive) await endAccess(conn, member.id, at);
+    if (!isActive || roleChanged) await endAccess(conn, member.id, at);
     await audit.record(
       {
         type: 'staff.updated',
@@ -142,6 +167,9 @@ export function createStaffAdminService(deps: StaffAdminServiceDeps): StaffAdmin
   ): Promise<SetStaffPinResult> {
     const member = await lockStaffOfVenue(conn, input.venueId, input.staffId, at);
     if (!member) return { ok: false, reason: 'staff_not_found' };
+    if (!canManageMember(input.actorRoleKey, member.roleKey)) {
+      return { ok: false, reason: 'forbidden' };
+    }
 
     await setStaffPinHash(conn, member.id, pinHash, at, input.actorStaffId);
     await audit.record(
@@ -164,9 +192,13 @@ export function createStaffAdminService(deps: StaffAdminServiceDeps): StaffAdmin
     const activeOwnerIds = await lockActiveOwnerIds(conn, input.venueId);
     const member = await lockStaffOfVenue(conn, input.venueId, input.staffId, at);
     if (!member) return { ok: false, reason: 'staff_not_found' };
+    if (!canManageMember(input.actorRoleKey, member.roleKey)) {
+      return { ok: false, reason: 'forbidden' };
+    }
     if (removesLastOwner(member, activeOwnerIds, { roleKey: member.roleKey, isActive: false })) {
       return { ok: false, reason: 'last_owner' };
     }
+    if (member.id === input.actorStaffId) return { ok: false, reason: 'forbidden' };
 
     await softDeleteStaffMember(conn, member.id, at);
     await endAccess(conn, member.id, at);

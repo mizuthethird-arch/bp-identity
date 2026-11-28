@@ -20,6 +20,7 @@ import { verifyStaffAccessToken } from '../auth/staff-token.js';
 import { csrfProtection } from '../middleware/csrf.js';
 import { requestContext } from '../middleware/request-context.js';
 import {
+  FORBIDDEN_BODY,
   requireStaff,
   type StaffAuthDeps,
   type StaffPrincipal,
@@ -68,6 +69,9 @@ function sendStaffFailure(res: Response, failure: StaffFailure): void {
     case 'last_owner':
       res.status(409).json(LAST_OWNER);
       return;
+    case 'forbidden':
+      res.status(403).json(FORBIDDEN_BODY);
+      return;
   }
 }
 
@@ -110,7 +114,6 @@ export function createStaffAdminRouter(deps: StaffAdminRouterDeps): Router {
   };
   const requireStaffManager = requireStaff(staffAuthDeps, 'staff.manage');
 
-  // ── GET /api/v1/staff ──────────────────────────────────────────────────────
   router.get(
     '/api/v1/staff',
     requireStaffManager,
@@ -125,7 +128,6 @@ export function createStaffAdminRouter(deps: StaffAdminRouterDeps): Router {
     },
   );
 
-  // ── PATCH /api/v1/staff/:id ────────────────────────────────────────────────
   router.patch(
     '/api/v1/staff/:id',
     csrf,
@@ -148,6 +150,7 @@ export function createStaffAdminRouter(deps: StaffAdminRouterDeps): Router {
         const result = await deps.staff.update({
           venueId: principal.venueId,
           actorStaffId: principal.staffId,
+          actorRoleKey: principal.role,
           staffId: staffId.data,
           roleId: body.data.role_id,
           isActive: body.data.is_active,
@@ -163,7 +166,6 @@ export function createStaffAdminRouter(deps: StaffAdminRouterDeps): Router {
     },
   );
 
-  // ── PUT /api/v1/staff/:id/pin ──────────────────────────────────────────────
   router.put(
     '/api/v1/staff/:id/pin',
     csrf,
@@ -186,6 +188,7 @@ export function createStaffAdminRouter(deps: StaffAdminRouterDeps): Router {
         const result = await deps.staff.setPin({
           venueId: principal.venueId,
           actorStaffId: principal.staffId,
+          actorRoleKey: principal.role,
           staffId: staffId.data,
           pin: body.data.pin,
         });
@@ -210,7 +213,6 @@ export function createStaffAdminRouter(deps: StaffAdminRouterDeps): Router {
     },
   );
 
-  // ── DELETE /api/v1/staff/:id ───────────────────────────────────────────────
   router.delete(
     '/api/v1/staff/:id',
     csrf,
@@ -228,6 +230,7 @@ export function createStaffAdminRouter(deps: StaffAdminRouterDeps): Router {
         const result = await deps.staff.remove({
           venueId: principal.venueId,
           actorStaffId: principal.staffId,
+          actorRoleKey: principal.role,
           staffId: staffId.data,
         });
         if (!result.ok) {
@@ -241,7 +244,6 @@ export function createStaffAdminRouter(deps: StaffAdminRouterDeps): Router {
     },
   );
 
-  // ── GET /api/v1/roles ──────────────────────────────────────────────────────
   router.get(
     '/api/v1/roles',
     requireStaffManager,
@@ -259,7 +261,6 @@ export function createStaffAdminRouter(deps: StaffAdminRouterDeps): Router {
     },
   );
 
-  // ── PUT /api/v1/roles/:id/permissions ──────────────────────────────────────
   router.put(
     '/api/v1/roles/:id/permissions',
     csrf,
