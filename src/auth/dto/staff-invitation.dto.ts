@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const inviteStaffSchema = z.strictObject({
   display_name: z.string().trim().min(1).max(80),
   email: z.email().max(190),
-  role_id: z.uuid(),
+  role_id: z.guid(),
 });
 
 export const acceptInvitationSchema = z.strictObject({

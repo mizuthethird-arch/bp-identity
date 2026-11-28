@@ -17,7 +17,7 @@ describe('inviteStaffSchema', () => {
   it.each([
     ['an empty name', { display_name: ' ', email: 'ana@bar.es', role_id: ROLE_ID }],
     ['a bad email', { display_name: 'Ana', email: 'ana', role_id: ROLE_ID }],
-    ['a role that is not a uuid', { display_name: 'Ana', email: 'ana@bar.es', role_id: 'owner' }],
+    ['a role that is not an id', { display_name: 'Ana', email: 'ana@bar.es', role_id: 'owner' }],
     ['an unknown field', { display_name: 'Ana', email: 'ana@bar.es', role_id: ROLE_ID, x: 1 }],
   ])('rejects %s', (_label, body) => {
     expect(inviteStaffSchema.safeParse(body).success).toBe(false);

@@ -210,7 +210,13 @@ describe('POST /api/v1/staff', () => {
     const body = { display_name: 'X', email: 'x@example.com', role_id: floorRoleId };
 
     expect((await invite(floor, body)).status).toBe(403);
-    expect((await invite(null, body)).status).toBe(401);
+    const noSession = await request(makeApp())
+      .post(INVITE)
+      .set('Origin', ORIGIN)
+      .set('Cookie', 'bp_csrf=no-session')
+      .set('X-CSRF-Token', 'no-session')
+      .send(body);
+    expect(noSession.status).toBe(401);
   });
 
   it('answers 403 without the CSRF header [SEC]', async () => {
