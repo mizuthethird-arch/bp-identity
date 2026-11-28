@@ -84,6 +84,19 @@ export async function findUserById(pool: DbPool, id: string): Promise<UserRecord
   return row ? toUserRecord(row) : null;
 }
 
+/** True when the user row exists, is not deleted and is not locked. */
+export async function isUserOpen(pool: DbPool, id: string): Promise<boolean> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT 1
+       FROM users
+      WHERE id = ? AND is_locked = 0 AND deleted_at IS NULL
+      LIMIT 1`,
+    [id],
+  );
+
+  return rows.length === 1;
+}
+
 /**
  * Inserts a customer account. Answers false when the email is already taken, which can
  * happen when two registrations race past the lookup. Any other failure is rethrown.

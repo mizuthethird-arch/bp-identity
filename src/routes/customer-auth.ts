@@ -25,6 +25,7 @@ import { csrfProtection } from '../middleware/csrf.js';
 import { parseCookies } from '../middleware/cookies.js';
 import { requestContext, type RequestContext } from '../middleware/request-context.js';
 import { pickLocale } from '../mail/templates/layout.js';
+import { SESSION_EXPIRED_BODY } from '../middleware/require-staff.js';
 
 export interface CustomerAuthRouterDeps {
   limits: Pick<AuthLimits, 'customerRegister' | 'customerLogin' | 'refresh'>;
@@ -42,7 +43,6 @@ export interface CustomerAuthRouterDeps {
 
 type ContextRequest = Request & { context: RequestContext };
 
-const SESSION_EXPIRED = { error: { code: 'session_expired', message: 'Session expired' } };
 const INVALID_CREDENTIALS = {
   error: { code: 'invalid_credentials', message: 'Invalid credentials' },
 };
@@ -87,7 +87,7 @@ export function createCustomerAuthRouter(deps: CustomerAuthRouterDeps): Router {
 
   function expire(res: Response): void {
     clearSessionCookies(res);
-    res.status(401).json(SESSION_EXPIRED);
+    res.status(401).json(SESSION_EXPIRED_BODY);
   }
 
   /** The session behind a session of this (customer) audience, or null when it is not live. */
@@ -96,10 +96,17 @@ export function createCustomerAuthRouter(deps: CustomerAuthRouterDeps): Router {
     return session?.surface === 'customer' ? session : null;
   }
 
-  /** The live customer session that a refresh token belongs to, read without consuming the token. */
+  /** A live customer session whose account is open, not locked or deleted, or null. */
+  async function openCustomerSession(sessionId: string): Promise<SessionRecord | null> {
+    const session = await liveCustomerSession(sessionId);
+    if (session === null) return null;
+    return (await deps.sessions.isCustomerActive(session.id, session.userId)) ? session : null;
+  }
+
+  /** The open customer session that a refresh token belongs to, read without consuming the token. */
   async function sessionOfRefreshToken(token: string): Promise<SessionRecord | null> {
     const lookup = await deps.refreshTokens.findByToken(token);
-    return lookup === null ? null : liveCustomerSession(lookup.sessionId);
+    return lookup === null ? null : openCustomerSession(lookup.sessionId);
   }
 
   async function issueTokens(
@@ -118,7 +125,6 @@ export function createCustomerAuthRouter(deps: CustomerAuthRouterDeps): Router {
     return { access, refresh: refresh.token };
   }
 
-  // ── POST /api/v1/auth/register ─────────────────────────────────────────────
   router.post(
     '/api/v1/auth/register',
     csrf,
@@ -166,7 +172,6 @@ export function createCustomerAuthRouter(deps: CustomerAuthRouterDeps): Router {
     },
   );
 
-  // ── POST /api/v1/auth/login ────────────────────────────────────────────────
   router.post(
     '/api/v1/auth/login',
     csrf,
@@ -203,8 +208,7 @@ export function createCustomerAuthRouter(deps: CustomerAuthRouterDeps): Router {
     },
   );
 
-  // ── POST /api/v1/auth/refresh ──────────────────────────────────────────────
-  // Rotates the refresh token. Presenting a token that was already rotated revokes its session.
+  /** Rotates the refresh token. Presenting a token that was already rotated revokes its session. */
   router.post(
     '/api/v1/auth/refresh',
     csrf,
@@ -249,8 +253,7 @@ export function createCustomerAuthRouter(deps: CustomerAuthRouterDeps): Router {
     },
   );
 
-  // ── POST /api/v1/auth/logout ───────────────────────────────────────────────
-  // Ends the session of the refresh cookie, if it is live, and clears both cookies. Always 204.
+  /** Ends the session of the refresh cookie, if it is live, and clears both cookies. Always 204. */
   router.post(
     '/api/v1/auth/logout',
     csrf,

@@ -44,6 +44,7 @@ interface Overrides {
 function appWith(overrides: Overrides = {}): express.Express {
   const sessions = {
     findActive: vi.fn(() => Promise.resolve(SESSION)),
+    isCustomerActive: vi.fn(() => Promise.resolve(true)),
     ...overrides.sessions,
   } as unknown as SessionService;
   const refreshTokens = {

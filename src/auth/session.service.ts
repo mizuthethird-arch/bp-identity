@@ -12,6 +12,7 @@ import {
   type SessionSurface,
 } from './repositories/session.repository.js';
 import { findStaffById } from './repositories/staff.repository.js';
+import { isUserOpen } from './repositories/user.repository.js';
 
 export interface SessionServiceDeps {
   pool: DbPool;
@@ -47,7 +48,7 @@ export interface SessionService {
   revokeAllForUser(userId: string): Promise<number>;
   isActive(sessionId: string, staffId: string): Promise<boolean>;
   isStaffDeactivated(sessionId: string, staffId: string): Promise<boolean>;
-  /** Per-request liveness check for a customer: the session is live and belongs to this customer. */
+  /** Per-request liveness check for a customer: the session is live, belongs to this customer and the account is open. */
   isCustomerActive(sessionId: string, userId: string): Promise<boolean>;
 }
 
@@ -125,7 +126,10 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
 
     async isCustomerActive(sessionId, userId) {
       const session = await findActive(sessionId);
-      return session !== null && session.userId === userId && session.surface === 'customer';
+      if (session === null || session.userId !== userId || session.surface !== 'customer') {
+        return false;
+      }
+      return isUserOpen(pool, userId);
     },
 
     /** True when the session is live and belongs to this staff member, who is no longer active. */

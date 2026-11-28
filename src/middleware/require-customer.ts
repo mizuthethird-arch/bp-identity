@@ -1,5 +1,6 @@
 import type { Request, RequestHandler, Response } from 'express';
 import { parseCookies } from './cookies.js';
+import type { CustomerAccessClaims } from '../auth/staff-token.js';
 import { SESSION_EXPIRED_BODY } from './require-staff.js';
 
 export interface CustomerPrincipal {
@@ -7,15 +8,10 @@ export interface CustomerPrincipal {
   sessionId: string;
 }
 
-export interface CustomerAccessClaimsLike {
-  sub: string;
-  sid: string;
-}
-
 export interface CustomerAuthDeps {
   accessCookieName: string;
   /** Verifies the token and its customer audience; resolves null when invalid. */
-  verifyAccess(token: string): Promise<CustomerAccessClaimsLike | null>;
+  verifyAccess(token: string): Promise<CustomerAccessClaims | null>;
   /** True while the session is live and belongs to this customer. */
   isSessionActive(sessionId: string, userId: string): Promise<boolean>;
 }

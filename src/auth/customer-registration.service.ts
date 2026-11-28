@@ -124,7 +124,6 @@ export function createCustomerRegistrationService(
       const problems = checkPasswordPolicy(input.password, input.email);
       if (problems.length > 0) return { outcome: 'weak_password', problems };
 
-      // Hashed before the lookup on every path, so a known email takes as long as a new one.
       const passwordHash = await argon2.hash(input.password);
       const account: CustomerAccount = {
         id: newId(),

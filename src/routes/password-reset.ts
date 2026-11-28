@@ -39,8 +39,7 @@ export function createPasswordResetRouter(deps: PasswordResetRouterDeps): Router
     csrfCookieName: `${deps.cookiePrefix ?? ''}bp_csrf`,
   });
 
-  // ── POST {basePath}/password/forgot ───────────────────────────────────────
-  // Always 202 for a well-formed request, whether or not the email has access.
+  /** Always 202 for a well-formed request, whether or not the email has access. */
   router.post(
     `${deps.basePath}/password/forgot`,
     csrf,
@@ -77,7 +76,6 @@ export function createPasswordResetRouter(deps: PasswordResetRouterDeps): Router
     },
   );
 
-  // ── POST {basePath}/password/reset ────────────────────────────────────────
   router.post(
     `${deps.basePath}/password/reset`,
     csrf,

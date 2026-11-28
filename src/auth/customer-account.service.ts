@@ -13,8 +13,8 @@ export interface CustomerAccountDeps {
 }
 
 export interface CustomerAccountService {
-  /** The customer's live sessions. `current` marks the one that made this call. */
-  listSessions(userId: string, currentSessionId: string): Promise<CustomerSessionRecord[]>;
+  /** The customer's live sessions. */
+  listSessions(userId: string): Promise<CustomerSessionRecord[]>;
   /** Ends one live session of this customer and its refresh tokens. False when it is not theirs or not live. */
   endSession(userId: string, sessionId: string): Promise<boolean>;
 }
