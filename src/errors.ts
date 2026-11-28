@@ -5,7 +5,9 @@
 export const ERROR_CODES = [
   'already_staff',
   'bad_request',
+  'code_expired',
   'csrf',
+  'device_not_found',
   'device_not_remembered',
   'device_revoked',
   'forbidden',

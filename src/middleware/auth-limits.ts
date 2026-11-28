@@ -15,6 +15,7 @@ export interface AuthLimits {
   inviteAccept: RequestHandler;
   pin: RequestHandler;
   refresh: RequestHandler;
+  pair: RequestHandler;
 }
 
 /**
@@ -59,6 +60,9 @@ export function createAuthLimits(store: RateLimitStore, deviceCookieName: string
     ]),
     refresh: rateLimit(store, [
       { name: 'refresh-ip', limit: 60, windowMs: FIFTEEN_MINUTES_MS, key: byIp },
+    ]),
+    pair: rateLimit(store, [
+      { name: 'pair-ip', limit: 5, windowMs: FIFTEEN_MINUTES_MS, key: byIp, failuresOnly: true },
     ]),
   };
 }

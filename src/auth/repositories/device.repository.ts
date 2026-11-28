@@ -1,5 +1,6 @@
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import type { DbPool } from '../../db/pool.js';
+import type { Db } from '../../db/transaction.js';
 
 export type DeviceKind =
   | 'bar_tablet'
@@ -15,6 +16,10 @@ export interface DeviceRecord {
   venueId: string;
   kind: DeviceKind;
   revokedAt: Date | null;
+}
+
+interface DeviceIdRow extends RowDataPacket {
+  id: string;
 }
 
 interface DeviceRow extends RowDataPacket {
@@ -46,8 +51,100 @@ export async function findActiveDeviceById(pool: DbPool, id: string): Promise<De
   };
 }
 
-export async function revokeDevice(pool: DbPool, id: string, at: Date): Promise<boolean> {
-  const [result] = await pool.execute<ResultSetHeader>(
+export interface NewPairedDevice {
+  id: string;
+  venueId: string;
+  name: string;
+  kind: DeviceKind;
+  tokenHash: Buffer;
+  pairedBy: string;
+  at: Date;
+}
+
+/** Inserts a device that a pairing code created. Paired devices carry no remembered-person state. */
+export async function insertPairedDevice(db: Db, device: NewPairedDevice): Promise<void> {
+  await db.execute(
+    `INSERT INTO devices (id, venue_id, name, kind, token_hash, paired_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [
+      device.id,
+      device.venueId,
+      device.name,
+      device.kind,
+      device.tokenHash,
+      device.pairedBy,
+      device.at,
+    ],
+  );
+}
+
+/** The id of a live paired device whose token hashes to tokenHash, or null. */
+export async function findPairedDeviceId(db: Db, tokenHash: Buffer): Promise<string | null> {
+  const [rows] = await db.execute<DeviceIdRow[]>(
+    `SELECT id
+       FROM devices
+      WHERE token_hash = ? AND paired_by IS NOT NULL AND revoked_at IS NULL
+      LIMIT 1`,
+    [tokenHash],
+  );
+  const row = rows[0];
+  return row ? row.id : null;
+}
+
+export interface DeviceListRecord {
+  id: string;
+  name: string | null;
+  kind: DeviceKind;
+  lastSeenAt: Date | null;
+  createdAt: Date;
+  revokedAt: Date | null;
+}
+
+interface DeviceListRow extends RowDataPacket {
+  id: string;
+  name: string | null;
+  kind: DeviceKind;
+  last_seen_at: Date | null;
+  created_at: Date;
+  revoked_at: Date | null;
+}
+
+export async function listDevicesOfVenue(db: Db, venueId: string): Promise<DeviceListRecord[]> {
+  const [rows] = await db.query<DeviceListRow[]>(
+    `SELECT id, name, kind, last_seen_at, created_at, revoked_at
+       FROM devices
+      WHERE venue_id = ?
+      ORDER BY created_at, id`,
+    [venueId],
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    kind: row.kind,
+    lastSeenAt: row.last_seen_at,
+    createdAt: row.created_at,
+    revokedAt: row.revoked_at,
+  }));
+}
+
+/** Locks a device of the venue that is not revoked, until the transaction ends. */
+export async function lockActiveDeviceOfVenue(
+  db: Db,
+  venueId: string,
+  deviceId: string,
+): Promise<boolean> {
+  const [rows] = await db.query<DeviceIdRow[]>(
+    `SELECT id
+       FROM devices
+      WHERE id = ? AND venue_id = ? AND revoked_at IS NULL
+      FOR UPDATE`,
+    [deviceId, venueId],
+  );
+  return rows.length === 1;
+}
+
+export async function revokeDevice(db: Db, id: string, at: Date): Promise<boolean> {
+  const [result] = await db.execute<ResultSetHeader>(
     `UPDATE devices
         SET revoked_at = ?
       WHERE id = ? AND revoked_at IS NULL`,
@@ -57,7 +154,7 @@ export async function revokeDevice(pool: DbPool, id: string, at: Date): Promise<
   return result.affectedRows === 1;
 }
 
-export async function touchDevice(pool: DbPool, id: string, at: Date): Promise<void> {
+export async function touchDevice(pool: Db, id: string, at: Date): Promise<void> {
   await pool.execute(
     `UPDATE devices
         SET last_seen_at = ?
