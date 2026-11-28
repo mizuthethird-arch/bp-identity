@@ -187,6 +187,12 @@ describe('a magic-link sign-in ends in the same staff session as a password sign
     const link = await verifyWithCode(ENCARGADO, codeFromLatestEmail());
     expect(link.status).toBe(200);
     const linkAccess = cookieValue(setCookies(link), 'bp_s_at') ?? '';
+    const [signedIn] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS n FROM outbox
+        WHERE type = 'staff.signed_in'
+          AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.data.method')) = 'magic_link'`,
+    );
+    expect(Number(signedIn[0]?.n)).toBeGreaterThan(0);
 
     const fromPassword = jwtClaims(pwdAccess);
     const fromLink = jwtClaims(linkAccess);
