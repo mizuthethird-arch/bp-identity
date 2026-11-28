@@ -16,6 +16,14 @@ export type AuditEvent =
   | { type: 'login.forbidden'; reason: 'no_staff_access'; userId: string }
   | { type: 'login.rate_limited' }
   | { type: 'session.revoked'; sessionId: string; userId: string }
+  | {
+      type: 'session.switched';
+      sessionId: string;
+      userId: string;
+      staffId: string;
+      fromStaffId: string;
+    }
+  | { type: 'session.revoked_all'; userId: string; count: number }
   | { type: 'session.rejected'; reason: 'invalid_token' | 'revoked' | 'expired' }
   | { type: 'password.reset'; userId: string }
   | { type: 'pin.self_reset'; staffId: string; userId: string }
@@ -82,6 +90,18 @@ function toEntry(event: AuditEvent): AuditEntry {
         level: 'info',
         details: { sessionId: event.sessionId, userId: event.userId },
       };
+    case 'session.switched':
+      return {
+        level: 'info',
+        details: {
+          sessionId: event.sessionId,
+          userId: event.userId,
+          staffId: event.staffId,
+          fromStaffId: event.fromStaffId,
+        },
+      };
+    case 'session.revoked_all':
+      return { level: 'info', details: { userId: event.userId, count: String(event.count) } };
     case 'session.rejected':
       return { level: 'warn', details: { reason: event.reason } };
     case 'password.reset':
@@ -137,6 +157,22 @@ function rowOf(event: AuditEvent): AuditRow {
         actorId: event.userId,
         entity: 'session',
         entityId: event.sessionId,
+      };
+    case 'session.switched':
+      return {
+        venueId: null,
+        actorKind: 'staff',
+        actorId: event.staffId,
+        entity: 'session',
+        entityId: event.sessionId,
+      };
+    case 'session.revoked_all':
+      return {
+        venueId: null,
+        actorKind: 'user',
+        actorId: event.userId,
+        entity: 'user',
+        entityId: event.userId,
       };
     case 'password.reset':
       return {

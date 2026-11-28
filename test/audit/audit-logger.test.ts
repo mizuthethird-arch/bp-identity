@@ -134,6 +134,38 @@ describe('createAuditLogger', () => {
     });
   });
 
+  it('logs session.switched at info with both staff ids', async () => {
+    const { record, lines } = setup();
+    await record({
+      type: 'session.switched',
+      sessionId: 'sess3',
+      userId: 'u5',
+      staffId: 'st2',
+      fromStaffId: 'st1',
+    });
+    expect(lines()[0]).toMatchObject({
+      level: INFO,
+      audit: true,
+      event: 'session.switched',
+      sessionId: 'sess3',
+      userId: 'u5',
+      staffId: 'st2',
+      fromStaffId: 'st1',
+    });
+  });
+
+  it('logs session.revoked_all at info with the count', async () => {
+    const { record, lines } = setup();
+    await record({ type: 'session.revoked_all', userId: 'u6', count: 3 });
+    expect(lines()[0]).toMatchObject({
+      level: INFO,
+      audit: true,
+      event: 'session.revoked_all',
+      userId: 'u6',
+      count: '3',
+    });
+  });
+
   it('logs session.rejected at warn for every reason', async () => {
     const { record, lines } = setup();
     await record({ type: 'session.rejected', reason: 'invalid_token' });

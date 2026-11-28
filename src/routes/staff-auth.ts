@@ -31,12 +31,15 @@ import {
   type StaffAccessClaims,
 } from '../auth/staff-token.js';
 import { findUserById } from '../auth/repositories/user.repository.js';
-import { findSessionStaffById } from '../auth/repositories/session.repository.js';
+import { withTransaction } from '../db/transaction.js';
+import { findSessionById, findSessionStaffById } from '../auth/repositories/session.repository.js';
 import { findStaffById, markStaffAccess } from '../auth/repositories/staff.repository.js';
 import { findVenueById } from '../auth/repositories/venue.repository.js';
 import type { DeviceTokenService, DeviceUnlockResult } from '../auth/device-token.service.js';
 import { toDeviceViewDto } from '../auth/dto/device-view.dto.js';
 import { pinRequestSchema, PIN_VALIDATION_MESSAGE } from '../auth/dto/pin-request.dto.js';
+import { switchRequestSchema, SWITCH_VALIDATION_MESSAGE } from '../auth/dto/switch-request.dto.js';
+import type { PinService } from '../auth/pin.service.js';
 import { toMeViewDto } from '../auth/dto/me-view.dto.js';
 import {
   magicLinkRequestSchema,
@@ -74,6 +77,7 @@ export interface StaffAuthRouterDeps {
   /** Used by requireStaff to resolve the role name into permissions. */
   permissionsForRole: StaffAuthDeps['permissionsForRole'];
   selfPins: SelfPinService;
+  pins: PinService;
 }
 
 /** Every route below mounts requestContext() or requireStaff() before its handler. */
@@ -100,6 +104,7 @@ const ERROR_SESSION_EXPIRED = { error: { code: 'session_expired', message: 'Sess
 const DEVICE_NOT_REMEMBERED = {
   error: { code: 'device_not_remembered', message: 'This device is not remembered' },
 };
+const WRONG_PIN = { error: { code: 'wrong_pin', message: 'Wrong PIN' } };
 const DEVICE_REVOKED = { error: { code: 'device_revoked', message: 'Device is no longer valid' } };
 
 export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
@@ -744,6 +749,17 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
     },
   );
 
+  /** Ends every session and refresh token of the person who owns the given session. */
+  async function revokeEverywhere(sessionId: string): Promise<void> {
+    const session = await findSessionById(deps.pool, sessionId);
+    if (session === null) return;
+    const count = await deps.sessions.revokeAllForUser(session.userId);
+    await deps.refreshTokens.revokeAllForUser(session.userId);
+    await withTransaction(deps.pool, (conn) =>
+      deps.audit.record({ type: 'session.revoked_all', userId: session.userId, count }, conn),
+    );
+  }
+
   // ── POST /api/v1/staff/auth/logout ─────────────────────────────────────────
   // Accepts either a live access cookie or only the refresh cookie, so a client
   // whose access token expired can still end its session.
@@ -761,10 +777,126 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           if (record !== null) {
             await deps.sessions.revoke(record.sessionId);
             await deps.refreshTokens.revokeFamily(record.familyId);
+            if (req.query.all === 'true') {
+              await revokeEverywhere(record.sessionId);
+            }
           }
         }
         clearAuthCookies(res);
         res.status(204).end();
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // ── POST /api/v1/staff/auth/switch ─────────────────────────────────────────
+  // On a shared tablet a signed-in person hands the device to a colleague of the
+  // same venue, who proves it with their own PIN. The old session ends.
+  router.post(
+    '/api/v1/staff/auth/switch',
+    csrf,
+    deps.limits.pin,
+    requireAuth,
+    requestContext(),
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        res.setHeader('Cache-Control', 'no-store');
+        const parsed = switchRequestSchema.safeParse(req.body);
+        if (!parsed.success) {
+          res
+            .status(400)
+            .json({ error: { code: 'validation_error', message: SWITCH_VALIDATION_MESSAGE } });
+          return;
+        }
+
+        const current = (req as AuthenticatedRequest).staff;
+        const target = await findStaffById(deps.pool, parsed.data.staff_id);
+        const user = target === null ? null : await findUserById(deps.pool, target.userId);
+        if (target === null || user === null || target.venueId !== current.venueId) {
+          res.status(401).json(WRONG_PIN);
+          return;
+        }
+
+        const verdict = await deps.pins.verify(target.id, parsed.data.pin);
+        if (!verdict.ok) {
+          if (verdict.reason === 'locked') {
+            res.status(423).json({
+              error: {
+                code: 'locked',
+                message: 'PIN temporarily locked',
+                locked_until: verdict.lockedUntil.toISOString(),
+              },
+            });
+            return;
+          }
+          const attemptsLeft = verdict.reason === 'wrong_pin' ? verdict.attemptsLeft : undefined;
+          res.status(401).json({
+            error: {
+              ...WRONG_PIN.error,
+              ...(attemptsLeft === undefined ? {} : { attempts_left: attemptsLeft }),
+            },
+          });
+          return;
+        }
+
+        const context = (req as ContextRequest).context;
+        const created = await deps.sessions.create({
+          userId: user.id,
+          staffId: target.id,
+          ipHash: context.ipHash,
+          userAgent: context.userAgent,
+          authMethod: 'pin',
+        });
+        if (current.deviceId !== null) {
+          await deps.devices.bindSession(created.sessionId, current.deviceId);
+        }
+        await markStaffAccess(deps.pool, target.id, new Date(), 'panel');
+
+        await deps.sessions.revoke(current.sessionId);
+        const oldRefresh = parseCookies(req.headers.cookie).get(refreshSpec.name);
+        const oldRecord =
+          oldRefresh === undefined ? null : await deps.refreshTokens.findByToken(oldRefresh);
+        if (oldRecord !== null && oldRecord.sessionId === current.sessionId) {
+          await deps.refreshTokens.revokeFamily(oldRecord.familyId);
+        }
+
+        await withTransaction(deps.pool, (conn) =>
+          deps.audit.record(
+            {
+              type: 'session.switched',
+              sessionId: created.sessionId,
+              userId: user.id,
+              staffId: target.id,
+              fromStaffId: current.staffId,
+            },
+            conn,
+          ),
+        );
+
+        const access = await issueAccessToken({
+          sub: user.id,
+          sid: created.sessionId,
+          stf: target.id,
+          vid: target.venueId,
+          rol: target.roleKey,
+          ...(current.deviceId === null ? {} : { dev: current.deviceId }),
+          amr: 'pin',
+        });
+        const refresh = await deps.refreshTokens.issue({
+          sessionId: created.sessionId,
+          ttlSeconds: deps.refreshTtlSeconds,
+        });
+        setAuthCookies(res, { access, refresh: refresh.token, csrf: randomToken() });
+        res
+          .status(200)
+          .json(
+            toLoginResponseDto(
+              { id: user.id, email: user.email, displayName: user.displayName },
+              { id: target.id, venueId: target.venueId, role: target.roleKey },
+              await grantFor(target.roleKey),
+            ),
+          );
       } catch (error) {
         next(error);
       }

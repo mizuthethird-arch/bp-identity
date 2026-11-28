@@ -5,6 +5,7 @@ import {
   insertRefreshToken,
   markRefreshTokenUsed,
   revokeRefreshFamily,
+  revokeRefreshTokensByUser,
 } from './repositories/refresh-token.repository.js';
 
 export interface RefreshServiceDeps {
@@ -41,6 +42,8 @@ export interface RefreshTokenService {
   /** Non-consuming lookup, used by logout to find the session to revoke. */
   findByToken(token: string): Promise<RefreshTokenLookup | null>;
   revokeFamily(familyId: string): Promise<number>;
+  /** Revokes every live refresh token of the person, on any device. */
+  revokeAllForUser(userId: string): Promise<number>;
 }
 
 function hashToken(token: string): Buffer {
@@ -117,6 +120,10 @@ export function createRefreshTokenService(deps: RefreshServiceDeps): RefreshToke
 
     async revokeFamily(familyId) {
       return revokeRefreshFamily(pool, familyId, now());
+    },
+
+    async revokeAllForUser(userId) {
+      return revokeRefreshTokensByUser(pool, userId, now());
     },
   };
 }

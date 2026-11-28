@@ -5,6 +5,7 @@ import {
   findSessionById,
   insertSession,
   revokeSession,
+  revokeSessionsByUser,
   touchSession,
   type SessionAuthMethod,
   type SessionRecord,
@@ -38,6 +39,8 @@ export interface SessionService {
   findActive(sessionId: string): Promise<SessionRecord | null>;
   refresh(sessionId: string): Promise<Date | null>;
   revoke(sessionId: string): Promise<boolean>;
+  /** Ends every live session of the person and returns how many ended. */
+  revokeAllForUser(userId: string): Promise<number>;
   isActive(sessionId: string, staffId: string): Promise<boolean>;
   isStaffDeactivated(sessionId: string, staffId: string): Promise<boolean>;
 }
@@ -96,6 +99,10 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
 
     async revoke(sessionId) {
       return revokeSession(pool, sessionId, now());
+    },
+
+    async revokeAllForUser(userId) {
+      return revokeSessionsByUser(pool, userId, now());
     },
 
     /**

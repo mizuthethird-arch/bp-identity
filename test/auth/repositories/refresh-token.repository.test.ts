@@ -6,6 +6,7 @@ import {
   insertRefreshToken,
   markRefreshTokenUsed,
   revokeRefreshFamily,
+  revokeRefreshTokensByUser,
   type NewRefreshToken,
 } from '../../../src/auth/repositories/refresh-token.repository.js';
 
@@ -213,5 +214,23 @@ describe('revokeRefreshFamily', () => {
     await expect(
       revokeRefreshFamily(makeFakePool(execute, vi.fn()), baseToken.familyId, at),
     ).resolves.toBe(0);
+  });
+});
+
+describe('revokeRefreshTokensByUser', () => {
+  const at = new Date('2026-01-01T04:00:00.000Z');
+  const userId = '66666666-6666-4666-8666-666666666666';
+
+  it('revokes the live tokens of every session of the person and returns the count', async () => {
+    const execute = vi.fn().mockResolvedValue([{ affectedRows: 5 } as ResultSetHeader, []]);
+
+    await expect(
+      revokeRefreshTokensByUser(makeFakePool(execute, vi.fn()), userId, at),
+    ).resolves.toBe(5);
+
+    const [sql, params] = execute.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain('JOIN sessions s ON s.id = rt.session_id');
+    expect(sql).toContain('s.user_id = ? AND rt.revoked_at IS NULL');
+    expect(params).toEqual([at, userId]);
   });
 });
