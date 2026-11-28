@@ -118,7 +118,7 @@ describe('oauth_identities schema', () => {
   it('steps back to the schema before 0013 and forward again', async () => {
     expect(await tableExists(pool, 'oauth_identities')).toBe(true);
 
-    await migrateDown(pool, 1);
+    await migrateDown(pool, 2);
     expect(await tableExists(pool, 'oauth_identities')).toBe(false);
     expect(await tableExists(pool, 'device_pairing_codes')).toBe(true);
 

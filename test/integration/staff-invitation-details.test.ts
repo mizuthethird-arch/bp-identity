@@ -130,10 +130,10 @@ describe('POST /api/v1/staff/auth/invite/details', () => {
       state: 'open',
       display_name: 'Nueva Persona',
       email: INVITEE_EMAIL,
-      role_name: expect.any(String),
+      role_name: expect.any(String) as string,
       invited_by_name: ownerName,
-      sent_at: expect.any(String),
-      expires_at: expect.any(String),
+      sent_at: expect.any(String) as string,
+      expires_at: expect.any(String) as string,
     });
   });
 
@@ -142,15 +142,15 @@ describe('POST /api/v1/staff/auth/invite/details', () => {
     await pool.query(`UPDATE staff_invitations SET expires_at = DATE_SUB(NOW(3), INTERVAL 1 HOUR)`);
     const res = await post(DETAILS, { token });
     expect(res.status).toBe(200);
-    expect(res.body.state).toBe('expired');
-    expect(res.body.email).toBe(INVITEE_EMAIL);
+    expect((res.body as { state: string }).state).toBe('expired');
+    expect((res.body as { email: string }).email).toBe(INVITEE_EMAIL);
   });
 
   it('reports a used invitation', async () => {
     const token = await inviteAsOwner();
     await pool.query(`UPDATE staff_invitations SET used_at = NOW(3)`);
     const res = await post(DETAILS, { token });
-    expect(res.body.state).toBe('used');
+    expect((res.body as { state: string }).state).toBe('used');
   });
 
   it('answers 400 invalid_link for an unknown or malformed token without details', async () => {
@@ -164,7 +164,9 @@ describe('POST /api/v1/staff/auth/invite/details', () => {
   it('answers 400 validation_error when the token is missing', async () => {
     const res = await post(DETAILS, {});
     expect(res.status).toBe(400);
-    expect(res.body.error.code).toBe('validation_error');
+    expect(res.body).toEqual({
+      error: { code: 'validation_error', message: 'send the invitation token as a string' },
+    });
   });
 
   it('requires the CSRF header like every state-changing route', async () => {

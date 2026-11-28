@@ -44,6 +44,8 @@ import type { PinService } from '../auth/pin.service.js';
 import {
   acceptInvitationSchema,
   inviteStaffSchema,
+  invitationDetailsSchema,
+  DETAILS_VALIDATION_MESSAGE,
   ACCEPT_VALIDATION_MESSAGE,
   INVITE_VALIDATION_MESSAGE,
 } from '../auth/dto/staff-invitation.dto.js';
@@ -988,6 +990,42 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
     },
   );
 
+  // ── POST /api/v1/staff/auth/invite/details ─────────────────────────────────
+  // What the invitation page shows before the person chooses a password.
+  router.post(
+    '/api/v1/staff/auth/invite/details',
+    csrf,
+    deps.limits.inviteAccept,
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        res.setHeader('Cache-Control', 'no-store');
+        const parsed = invitationDetailsSchema.safeParse(req.body);
+        if (!parsed.success) {
+          res
+            .status(400)
+            .json({ error: { code: 'validation_error', message: DETAILS_VALIDATION_MESSAGE } });
+          return;
+        }
+        const found = await deps.invitations.details(parsed.data.token);
+        if (!found) {
+          res.status(400).json({ error: { code: 'invalid_link', message: 'Link is not valid' } });
+          return;
+        }
+        res.json({
+          state: found.state,
+          display_name: found.displayName,
+          email: found.email,
+          role_name: found.roleName,
+          invited_by_name: found.invitedByName,
+          sent_at: found.sentAt.toISOString(),
+          expires_at: found.expiresAt.toISOString(),
+        });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
   // ── POST /api/v1/staff/auth/invite/accept ──────────────────────────────────
   // The invited person chooses a password and a PIN, becomes active and is signed in.
   router.post(
@@ -1006,7 +1044,12 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           return;
         }
 
-        const result = await deps.invitations.accept(parsed.data);
+        const result = await deps.invitations.accept({
+          token: parsed.data.token,
+          password: parsed.data.password,
+          pin: parsed.data.pin,
+          displayName: parsed.data.display_name,
+        });
         if (!result.ok) {
           if (result.reason === 'weak_password') {
             res.status(422).json({

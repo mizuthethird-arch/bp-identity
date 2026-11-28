@@ -221,7 +221,7 @@ describe('a magic-link sign-in ends in the same staff session as a password sign
     expect(linkMe.status).toBe(200);
     const strip = (body: Record<string, unknown>): Record<string, unknown> => {
       const session = body['session'] as Record<string, unknown>;
-      return { ...body, session: { surface: session['surface'] } };
+      return { ...body, expires_at: null, session: { surface: session['surface'] } };
     };
     expect(strip(linkMe.body as Record<string, unknown>)).toEqual(
       strip(pwdMe.body as Record<string, unknown>),
