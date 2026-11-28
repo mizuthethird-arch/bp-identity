@@ -128,11 +128,10 @@ export async function updateInactiveStaffMember(
   roleId: string,
   displayName: string,
 ): Promise<void> {
-  await db.execute(`UPDATE staff_members SET role_id = ?, display_name = ? WHERE id = ?`, [
-    roleId,
-    displayName,
-    staffId,
-  ]);
+  await db.execute(
+    `UPDATE staff_members SET role_id = ?, display_name = ?, deleted_at = NULL WHERE id = ?`,
+    [roleId, displayName, staffId],
+  );
 }
 
 export async function activateStaffMember(db: Db, staffId: string): Promise<void> {

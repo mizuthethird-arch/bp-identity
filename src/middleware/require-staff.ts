@@ -52,7 +52,7 @@ const NO_PANEL_ACCESS_BODY = {
   error: { code: 'no_panel_access', message: 'No panel access for this account' },
 } as const;
 
-const FORBIDDEN_BODY = {
+export const FORBIDDEN_BODY = {
   error: { code: 'forbidden', message: 'Insufficient permissions' },
 } as const;
 

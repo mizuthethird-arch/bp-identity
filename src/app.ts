@@ -4,6 +4,7 @@ import type { Express } from 'express';
 import type { AppLogger } from './logger.js';
 import type { Env } from './config/env.js';
 import { createStaffAuthRouter } from './routes/staff-auth.js';
+import { createStaffAdminRouter } from './routes/staff-admin.js';
 import { createStaffPasswordRouter } from './routes/staff-password.js';
 import { createKeysRouter } from './routes/keys.js';
 import { createSessionService } from './auth/session.service.js';
@@ -14,6 +15,8 @@ import { createMagicLinkService } from './auth/magic-link.service.js';
 import { createPasswordResetService } from './auth/password-reset.service.js';
 import { createSelfPinService } from './auth/self-pin.service.js';
 import { createStaffInvitationService } from './auth/staff-invitation.service.js';
+import { createStaffAdminService } from './auth/staff-admin.service.js';
+import { createRoleAdminService } from './auth/role-admin.service.js';
 import { createMailerFromEnv, type Mailer } from './mail/mailer.js';
 import { createPermissionCache } from './auth/permissions.js';
 import { createAuditLogger } from './audit/audit-logger.js';
@@ -122,6 +125,23 @@ export function createApp({
           refreshTtlSeconds: env.STAFF_REFRESH_TTL_SECONDS,
           csrfAllowedOrigins: csrfOrigins,
           permissionsForRole: (roleKey: string) => permissionCache.get(roleKey),
+        }),
+      );
+      app.use(
+        createStaffAdminRouter({
+          cookies: cookieOptions,
+          signing,
+          sessions,
+          permissionsForRole: (roleKey: string) => permissionCache.get(roleKey),
+          csrfAllowedOrigins: csrfOrigins,
+          staff: createStaffAdminService({ pool, audit }),
+          roles: createRoleAdminService({
+            pool,
+            audit,
+            invalidate: (roleKey: string) => {
+              permissionCache.invalidate(roleKey);
+            },
+          }),
         }),
       );
       app.use(
