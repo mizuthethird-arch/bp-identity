@@ -12,6 +12,7 @@ export interface AuthLimits {
   magicLinkVerify: RequestHandler;
   forgot: RequestHandler;
   reset: RequestHandler;
+  inviteAccept: RequestHandler;
   pin: RequestHandler;
   refresh: RequestHandler;
 }
@@ -42,6 +43,9 @@ export function createAuthLimits(store: RateLimitStore, deviceCookieName: string
     ]),
     reset: rateLimit(store, [
       { name: 'reset-ip', limit: 20, windowMs: FIFTEEN_MINUTES_MS, key: byIp },
+    ]),
+    inviteAccept: rateLimit(store, [
+      { name: 'invite-accept-ip', limit: 20, windowMs: FIFTEEN_MINUTES_MS, key: byIp },
     ]),
     pin: rateLimit(store, [
       {

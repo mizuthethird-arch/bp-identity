@@ -166,6 +166,31 @@ describe('createAuditLogger', () => {
     });
   });
 
+  it('logs staff.invited at info with who invited', async () => {
+    const { record, lines } = setup();
+    await record({ type: 'staff.invited', staffId: 'st9', venueId: 'v1', invitedBy: 'st1' });
+    expect(lines()[0]).toMatchObject({
+      level: INFO,
+      audit: true,
+      event: 'staff.invited',
+      staffId: 'st9',
+      venueId: 'v1',
+      invitedBy: 'st1',
+    });
+  });
+
+  it('logs staff.activated at info', async () => {
+    const { record, lines } = setup();
+    await record({ type: 'staff.activated', staffId: 'st9', userId: 'u9', venueId: 'v1' });
+    expect(lines()[0]).toMatchObject({
+      level: INFO,
+      audit: true,
+      event: 'staff.activated',
+      staffId: 'st9',
+      userId: 'u9',
+    });
+  });
+
   it('logs session.rejected at warn for every reason', async () => {
     const { record, lines } = setup();
     await record({ type: 'session.rejected', reason: 'invalid_token' });

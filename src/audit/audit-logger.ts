@@ -24,6 +24,8 @@ export type AuditEvent =
       fromStaffId: string;
     }
   | { type: 'session.revoked_all'; userId: string; count: number }
+  | { type: 'staff.invited'; staffId: string; venueId: string; invitedBy: string }
+  | { type: 'staff.activated'; staffId: string; userId: string; venueId: string }
   | { type: 'session.rejected'; reason: 'invalid_token' | 'revoked' | 'expired' }
   | { type: 'password.reset'; userId: string }
   | { type: 'pin.self_reset'; staffId: string; userId: string }
@@ -102,6 +104,16 @@ function toEntry(event: AuditEvent): AuditEntry {
       };
     case 'session.revoked_all':
       return { level: 'info', details: { userId: event.userId, count: String(event.count) } };
+    case 'staff.invited':
+      return {
+        level: 'info',
+        details: { staffId: event.staffId, venueId: event.venueId, invitedBy: event.invitedBy },
+      };
+    case 'staff.activated':
+      return {
+        level: 'info',
+        details: { staffId: event.staffId, userId: event.userId, venueId: event.venueId },
+      };
     case 'session.rejected':
       return { level: 'warn', details: { reason: event.reason } };
     case 'password.reset':
@@ -173,6 +185,22 @@ function rowOf(event: AuditEvent): AuditRow {
         actorId: event.userId,
         entity: 'user',
         entityId: event.userId,
+      };
+    case 'staff.invited':
+      return {
+        venueId: event.venueId,
+        actorKind: 'staff',
+        actorId: event.invitedBy,
+        entity: 'staff',
+        entityId: event.staffId,
+      };
+    case 'staff.activated':
+      return {
+        venueId: event.venueId,
+        actorKind: 'staff',
+        actorId: event.staffId,
+        entity: 'staff',
+        entityId: event.staffId,
       };
     case 'password.reset':
       return {

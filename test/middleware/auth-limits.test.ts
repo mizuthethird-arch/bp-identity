@@ -90,6 +90,12 @@ describe('T037 auth limits shared by two instances', () => {
     expect((await post(apps[1], '10.4.0.1')).status).toBe(429);
   });
 
+  it('invite accept: 20 per IP in 15 minutes', async () => {
+    const apps = pair((l) => l.inviteAccept);
+    await spend(apps, 20, (app) => post(app, '10.4.5.1', {}, 400));
+    expect((await post(apps[1], '10.4.5.1')).status).toBe(429);
+  });
+
   it('pin: 5 failures per device token, whatever the IP', async () => {
     const apps = pair((l) => l.pin);
     const device = (app: Express, ip: string, status: number): request.Test =>

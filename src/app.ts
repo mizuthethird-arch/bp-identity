@@ -13,6 +13,7 @@ import { createPinService } from './auth/pin.service.js';
 import { createMagicLinkService } from './auth/magic-link.service.js';
 import { createPasswordResetService } from './auth/password-reset.service.js';
 import { createSelfPinService } from './auth/self-pin.service.js';
+import { createStaffInvitationService } from './auth/staff-invitation.service.js';
 import { createMailerFromEnv, type Mailer } from './mail/mailer.js';
 import { createPermissionCache } from './auth/permissions.js';
 import { createAuditLogger } from './audit/audit-logger.js';
@@ -97,6 +98,12 @@ export function createApp({
           limits,
           selfPins: createSelfPinService({ pool, audit }),
           pins,
+          invitations: createStaffInvitationService({
+            pool,
+            mailer: staffMailer,
+            panelUrl: env.PANEL_URL,
+            audit,
+          }),
           pool,
           sessions,
           refreshTokens: createRefreshTokenService({ pool }),

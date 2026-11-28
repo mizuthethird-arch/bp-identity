@@ -3,6 +3,7 @@
  * code adds it here first. test/contract/error-codes.test.ts fails on any other literal.
  */
 export const ERROR_CODES = [
+  'already_staff',
   'bad_request',
   'csrf',
   'device_not_remembered',
@@ -21,6 +22,7 @@ export const ERROR_CODES = [
   'pin_session_not_allowed',
   'rate_limited',
   'refresh_reuse',
+  'role_not_found',
   'session_expired',
   'validation_error',
   'weak_password',
