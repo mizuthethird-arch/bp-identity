@@ -148,8 +148,8 @@ function lastToken(): string {
   return match[1];
 }
 
-async function inviteNewPerson(email = INVITEE_EMAIL): Promise<string> {
-  await clearInvitees([email]);
+async function inviteNewPerson(email = INVITEE_EMAIL, reset = true): Promise<string> {
+  if (reset) await clearInvitees([email]);
   const owner = await login(OWNER_EMAIL);
   const res = await invite(owner, { display_name: 'Nueva', email, role_id: floorRoleId });
   expect(res.status).toBe(201);
@@ -254,7 +254,7 @@ describe('POST /api/v1/staff', () => {
 
   it('re-inviting a pending person keeps one membership and kills the old link', async () => {
     const first = await inviteNewPerson();
-    const second = await inviteNewPerson();
+    const second = await inviteNewPerson(INVITEE_EMAIL, false);
 
     expect(second).not.toBe(first);
     expect(
