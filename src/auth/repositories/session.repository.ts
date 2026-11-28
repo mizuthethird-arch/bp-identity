@@ -132,13 +132,24 @@ export async function revokeSession(pool: DbPool, id: string, at: Date): Promise
   return result.affectedRows === 1;
 }
 
-/** Ends every live session that was opened on the given device. Returns how many ended. */
-export async function revokeSessionsByDevice(
-  pool: DbPool,
+/** Revokes every live refresh token of the sessions opened on the given device. */
+export async function revokeRefreshTokensOfDevice(
+  db: Db,
   deviceId: string,
   at: Date,
-): Promise<number> {
-  const [result] = await pool.execute<ResultSetHeader>(
+): Promise<void> {
+  await db.execute(
+    `UPDATE refresh_tokens rt
+       JOIN sessions s ON s.id = rt.session_id
+        SET rt.revoked_at = ?
+      WHERE s.device_id = ? AND rt.revoked_at IS NULL`,
+    [at, deviceId],
+  );
+}
+
+/** Ends every live session that was opened on the given device. Returns how many ended. */
+export async function revokeSessionsByDevice(db: Db, deviceId: string, at: Date): Promise<number> {
+  const [result] = await db.execute<ResultSetHeader>(
     `UPDATE sessions
         SET revoked_at = ?
       WHERE device_id = ? AND revoked_at IS NULL`,

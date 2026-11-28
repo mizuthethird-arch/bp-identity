@@ -5,6 +5,7 @@ import type { AppLogger } from './logger.js';
 import type { Env } from './config/env.js';
 import { createStaffAuthRouter } from './routes/staff-auth.js';
 import { createStaffAdminRouter } from './routes/staff-admin.js';
+import { createDevicesRouter } from './routes/devices.js';
 import { createStaffPasswordRouter } from './routes/staff-password.js';
 import { createKeysRouter } from './routes/keys.js';
 import { createSessionService } from './auth/session.service.js';
@@ -17,6 +18,8 @@ import { createSelfPinService } from './auth/self-pin.service.js';
 import { createStaffInvitationService } from './auth/staff-invitation.service.js';
 import { createStaffAdminService } from './auth/staff-admin.service.js';
 import { createRoleAdminService } from './auth/role-admin.service.js';
+import { createDevicePairingService } from './auth/device-pairing.service.js';
+import { createDeviceAdminService } from './auth/device-admin.service.js';
 import { createMailerFromEnv, type Mailer } from './mail/mailer.js';
 import { createPermissionCache } from './auth/permissions.js';
 import { createAuditLogger } from './audit/audit-logger.js';
@@ -142,6 +145,22 @@ export function createApp({
               permissionCache.invalidate(roleKey);
             },
           }),
+        }),
+      );
+      app.use(
+        createDevicesRouter({
+          cookies: cookieOptions,
+          signing,
+          sessions,
+          permissionsForRole: (roleKey: string) => permissionCache.get(roleKey),
+          csrfAllowedOrigins: csrfOrigins,
+          pairLimit: limits.pair,
+          pairing: createDevicePairingService({
+            pool,
+            audit,
+            codePepper: env.MAGIC_LINK_CODE_PEPPER,
+          }),
+          devices: createDeviceAdminService({ pool, audit }),
         }),
       );
       app.use(

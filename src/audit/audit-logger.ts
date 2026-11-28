@@ -45,6 +45,8 @@ export type AuditEvent =
   | { type: 'session.rejected'; reason: 'invalid_token' | 'revoked' | 'expired' }
   | { type: 'password.reset'; userId: string }
   | { type: 'pin.self_reset'; staffId: string; userId: string }
+  | { type: 'device.paired'; deviceId: string; venueId: string; pairedBy: string; kind: string }
+  | { type: 'device.revoked'; deviceId: string; venueId: string; revokedBy: string }
   | { type: 'venue.pause'; venueId: string; staffId: string; duration: string }
   | { type: 'venue.resume'; venueId: string; staffId: string };
 
@@ -160,6 +162,10 @@ function toEntry(event: AuditEvent): AuditEntry {
         level: 'info',
         details: { staffId: event.staffId, userId: event.userId },
       };
+    case 'device.paired':
+      return { level: 'info', details: { deviceId: event.deviceId, kind: event.kind } };
+    case 'device.revoked':
+      return { level: 'info', details: { deviceId: event.deviceId } };
     default:
       throw new Error('Unknown audit event type');
   }
@@ -288,6 +294,22 @@ function rowOf(event: AuditEvent): AuditRow {
         actorId: event.staffId,
         entity: 'venue',
         entityId: event.venueId,
+      };
+    case 'device.paired':
+      return {
+        venueId: event.venueId,
+        actorKind: 'staff',
+        actorId: event.pairedBy,
+        entity: 'device',
+        entityId: event.deviceId,
+      };
+    case 'device.revoked':
+      return {
+        venueId: event.venueId,
+        actorKind: 'staff',
+        actorId: event.revokedBy,
+        entity: 'device',
+        entityId: event.deviceId,
       };
     case 'login.rate_limited':
     case 'session.rejected':
