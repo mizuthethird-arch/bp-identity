@@ -118,6 +118,7 @@ const envSchema = z
     JWT_ACTIVE_KID: z.string().min(1),
     JWT_ISSUER: z.string().min(1).default('bar-praza-api'),
     JWT_AUDIENCE_STAFF: z.string().min(1).default('staff'),
+    JWT_AUDIENCE_CUSTOMER: z.string().min(1).default('customer'),
     JWT_CLOCK_SKEW_SECONDS: z.coerce.number().int().min(0).max(120).default(30),
     STAFF_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
     STAFF_REFRESH_TTL_SECONDS: z.coerce.number().int().min(300).max(604800).default(43200),
@@ -138,6 +139,8 @@ const envSchema = z
     MAGIC_LINK_CODE_PEPPER: z.string().min(32),
     /** Base URL of the staff panel. Password-reset emails point here. */
     PANEL_URL: z.url().default('http://127.0.0.1:5283'),
+    /** Base URL of the customer app. Customer mails point here. */
+    CUSTOMER_URL: z.url().default('http://127.0.0.1:5284'),
     COOKIE_SECURE: strictBoolean,
     COOKIE_NAME_PREFIX: z.enum(['', '__Host-']).optional(),
     CSRF_ALLOWED_ORIGINS: commaList,
@@ -164,6 +167,13 @@ const envSchema = z
         code: 'custom',
         message: 'must match a kid in JWT_SIGNING_KEYS',
         path: ['JWT_ACTIVE_KID'],
+      });
+    }
+    if (env.JWT_AUDIENCE_CUSTOMER === env.JWT_AUDIENCE_STAFF) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'must differ from JWT_AUDIENCE_STAFF',
+        path: ['JWT_AUDIENCE_CUSTOMER'],
       });
     }
     if (env.NODE_ENV === 'production' && !env.COOKIE_SECURE) {

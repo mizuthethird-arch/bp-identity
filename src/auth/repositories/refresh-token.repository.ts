@@ -131,3 +131,19 @@ export async function revokeRefreshTokensByUser(
 
   return result.affectedRows;
 }
+
+/** Revokes every live refresh token of one session. */
+export async function revokeRefreshTokensOfSession(
+  pool: DbPool,
+  sessionId: string,
+  at: Date,
+): Promise<number> {
+  const [result] = await pool.execute<ResultSetHeader>(
+    `UPDATE refresh_tokens
+        SET revoked_at = ?
+      WHERE session_id = ? AND revoked_at IS NULL`,
+    [at, sessionId],
+  );
+
+  return result.affectedRows;
+}

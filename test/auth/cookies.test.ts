@@ -68,6 +68,39 @@ describe('cookieSpec', () => {
   it('throws when a __Host- prefix is combined with secure=false', () => {
     expect(() => cookieSpec('csrf', { prefix: '__Host-', secure: false })).toThrow(/Secure/);
   });
+
+  it('builds the customer access cookie with defaults and the lax same-site mode', () => {
+    expect(cookieSpec('customer_access', plain(true))).toEqual({
+      name: 'bp_c_at',
+      path: '/',
+      maxAgeSeconds: 900,
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: true,
+    });
+  });
+
+  it('applies the __Host- prefix to the customer access cookie only', () => {
+    expect(cookieSpec('customer_access', hostPrefixed).name).toBe('__Host-bp_c_at');
+    expect(cookieSpec('customer_access', hostPrefixed, { maxAgeSeconds: 60 }).maxAgeSeconds).toBe(
+      60,
+    );
+  });
+
+  it('builds the customer refresh cookie under /api/v1/auth, never prefixed', () => {
+    expect(cookieSpec('customer_refresh', hostPrefixed, { maxAgeSeconds: 43200 })).toEqual({
+      name: 'bp_c_rt',
+      path: '/api/v1/auth',
+      maxAgeSeconds: 43200,
+      httpOnly: true,
+      sameSite: 'strict',
+      secure: true,
+    });
+  });
+
+  it('requires a max age for the customer refresh cookie', () => {
+    expect(() => cookieSpec('customer_refresh', plain(true))).toThrow(/maxAgeSeconds/);
+  });
 });
 
 describe('serializeCookie', () => {

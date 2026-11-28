@@ -2,7 +2,8 @@ import express from 'express';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PasswordResetService, ResetResult } from '../../src/auth/password-reset.service.js';
-import { createStaffPasswordRouter } from '../../src/routes/staff-password.js';
+import { createPasswordResetRouter } from '../../src/routes/password-reset.js';
+import { staffPasswordResetRequest } from '../../src/auth/dto/password-reset.dto.js';
 import { createAuthLimits } from '../../src/middleware/auth-limits.js';
 import { createMemoryStore } from '../../src/middleware/rate-limit.js';
 import { errorHandler } from '@barpraza/service-kit';
@@ -24,7 +25,9 @@ function makeApp(cookiePrefix?: '' | '__Host-'): express.Express {
   const app = express();
   app.use(express.json());
   app.use(
-    createStaffPasswordRouter({
+    createPasswordResetRouter({
+      basePath: '/api/v1/staff/auth',
+      resetRequest: staffPasswordResetRequest,
       limits: createAuthLimits(createMemoryStore(), 'bp_dev'),
       service,
       csrfAllowedOrigins: [ORIGIN],

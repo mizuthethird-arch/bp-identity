@@ -1,4 +1,5 @@
-export type CookieKind = 'staff_access' | 'staff_refresh' | 'csrf' | 'device';
+export type CookieKind =
+  'staff_access' | 'staff_refresh' | 'customer_access' | 'customer_refresh' | 'csrf' | 'device';
 
 export interface CookieSpec {
   name: string;
@@ -15,14 +16,15 @@ export interface CookieConfig {
 }
 
 const DEFAULT_MAX_AGE_SECONDS = 43200;
-const STAFF_ACCESS_DEFAULT_MAX_AGE_SECONDS = 900;
+const ACCESS_DEFAULT_MAX_AGE_SECONDS = 900;
 const STAFF_REFRESH_PATH = '/api/v1/staff/auth';
+const CUSTOMER_REFRESH_PATH = '/api/v1/auth';
 /** Remembered-device cookie lifetime: 30 days, matching the blueprint's sliding idle expiry. */
 export const DEVICE_COOKIE_MAX_AGE_SECONDS = 2592000;
 
 /**
  * Builds the attributes for one auth cookie. Throws when a `__Host-` prefix would be
- * combined with a cookie that is not `Secure`. The refresh cookie has a non-root path and never takes the prefix.
+ * combined with a cookie that is not `Secure`. The refresh cookies have a non-root path and never take the prefix.
  */
 export function cookieSpec(
   kind: CookieKind,
@@ -41,7 +43,7 @@ export function cookieSpec(
       spec = {
         name: `${prefix}bp_s_at`,
         path: '/',
-        maxAgeSeconds: opts?.maxAgeSeconds ?? STAFF_ACCESS_DEFAULT_MAX_AGE_SECONDS,
+        maxAgeSeconds: opts?.maxAgeSeconds ?? ACCESS_DEFAULT_MAX_AGE_SECONDS,
         httpOnly: true,
         sameSite: 'lax',
         secure,
@@ -54,6 +56,29 @@ export function cookieSpec(
       spec = {
         name: 'bp_s_rt',
         path: STAFF_REFRESH_PATH,
+        maxAgeSeconds: opts.maxAgeSeconds,
+        httpOnly: true,
+        sameSite: 'strict',
+        secure,
+      };
+      break;
+    case 'customer_access':
+      spec = {
+        name: `${prefix}bp_c_at`,
+        path: '/',
+        maxAgeSeconds: opts?.maxAgeSeconds ?? ACCESS_DEFAULT_MAX_AGE_SECONDS,
+        httpOnly: true,
+        sameSite: 'lax',
+        secure,
+      };
+      break;
+    case 'customer_refresh':
+      if (opts?.maxAgeSeconds === undefined) {
+        throw new Error('customer_refresh cookie requires maxAgeSeconds');
+      }
+      spec = {
+        name: 'bp_c_rt',
+        path: CUSTOMER_REFRESH_PATH,
         maxAgeSeconds: opts.maxAgeSeconds,
         httpOnly: true,
         sameSite: 'strict',

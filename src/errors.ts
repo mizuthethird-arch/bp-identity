@@ -28,6 +28,7 @@ export const ERROR_CODES = [
   'refresh_reuse',
   'role_not_found',
   'session_expired',
+  'session_not_found',
   'staff_not_found',
   'unknown_permission',
   'validation_error',

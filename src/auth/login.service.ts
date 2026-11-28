@@ -49,7 +49,8 @@ export interface LoginDeps {
 // their response time matches a wrong password. Prevents user enumeration by timing.
 const DUMMY_HASH_PROMISE = argon2.hash(randomUUID());
 
-async function verifyPassword(hash: string | null, password: string): Promise<boolean> {
+/** Verifies the password, or a dummy hash when there is no account, and never throws. */
+export async function verifyPassword(hash: string | null, password: string): Promise<boolean> {
   try {
     return await argon2.verify(hash ?? (await DUMMY_HASH_PROMISE), password);
   } catch {

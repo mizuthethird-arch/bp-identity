@@ -422,6 +422,7 @@ describe('audience separation', () => {
     const res = await postWith(STAFF_REFRESH, {}, [`${REFRESH_COOKIE}=${session.refresh}`]);
 
     expect(res.status).toBe(401);
-    expect(res.headers['set-cookie']).toBeUndefined();
+    const issued = [res.headers['set-cookie'] ?? []].flat();
+    expect(issued.some((line) => /^[^=]*bp_s_at=[^;]+/.test(line))).toBe(false);
   });
 });

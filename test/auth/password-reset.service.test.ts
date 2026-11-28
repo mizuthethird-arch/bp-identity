@@ -86,7 +86,7 @@ describe('password reset service, when the row changes between the read and the 
       .mockResolvedValueOnce({ id: 'r1', userId: 'u1', isOpen: true })
       .mockResolvedValueOnce(null);
     const { pool, mailer, audit, send, record } = fakeDeps();
-    const service = createPasswordResetService({ pool, mailer, panelUrl: 'http://panel', audit });
+    const service = createPasswordResetService({ pool, mailer, appUrl: 'http://panel', audit });
 
     const result = await service.reset({
       token: TOKEN,
@@ -105,7 +105,7 @@ describe('password reset service, when the row changes between the read and the 
       .mockResolvedValueOnce({ id: 'r1', userId: 'u1', isOpen: true })
       .mockResolvedValueOnce({ id: 'r1', userId: 'u1', isOpen: false });
     const { pool, mailer, audit, send } = fakeDeps();
-    const service = createPasswordResetService({ pool, mailer, panelUrl: 'http://panel', audit });
+    const service = createPasswordResetService({ pool, mailer, appUrl: 'http://panel', audit });
 
     const result = await service.reset({
       token: TOKEN,
@@ -123,7 +123,7 @@ describe('password reset service, when the row changes between the read and the 
     vi.mocked(findPasswordReset).mockResolvedValueOnce({ id: 'r1', userId: 'u1', isOpen: true });
     vi.mocked(findUserById).mockResolvedValueOnce(null);
     const { pool, mailer, audit } = fakeDeps();
-    const service = createPasswordResetService({ pool, mailer, panelUrl: 'http://panel', audit });
+    const service = createPasswordResetService({ pool, mailer, appUrl: 'http://panel', audit });
 
     const result = await service.reset({
       token: TOKEN,
@@ -151,7 +151,7 @@ describe('password reset service, forgot without a client IP', () => {
       id: 's1',
     } as unknown as StaffRecord);
     const { pool, mailer, audit, send } = fakeDeps();
-    const service = createPasswordResetService({ pool, mailer, panelUrl: 'http://panel', audit });
+    const service = createPasswordResetService({ pool, mailer, appUrl: 'http://panel', audit });
 
     const outcome = await service.forgot({
       email: 'owner@example.com',
