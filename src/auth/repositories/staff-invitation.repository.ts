@@ -137,10 +137,3 @@ export async function updateInactiveStaffMember(
 export async function activateStaffMember(db: Db, staffId: string): Promise<void> {
   await db.execute(`UPDATE staff_members SET is_active = 1 WHERE id = ?`, [staffId]);
 }
-
-export async function roleExists(db: Db, roleId: string): Promise<boolean> {
-  const [rows] = await db.query<RowDataPacket[]>(`SELECT id FROM roles WHERE id = ? LIMIT 1`, [
-    roleId,
-  ]);
-  return rows.length === 1;
-}
