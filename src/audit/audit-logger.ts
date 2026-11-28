@@ -26,6 +26,22 @@ export type AuditEvent =
   | { type: 'session.revoked_all'; userId: string; count: number }
   | { type: 'staff.invited'; staffId: string; venueId: string; invitedBy: string }
   | { type: 'staff.activated'; staffId: string; userId: string; venueId: string }
+  | {
+      type: 'staff.updated';
+      staffId: string;
+      venueId: string;
+      updatedBy: string;
+      changedFields: ReadonlyArray<string>;
+    }
+  | { type: 'staff.pin_set'; staffId: string; venueId: string; setBy: string }
+  | { type: 'staff.removed'; staffId: string; venueId: string; removedBy: string }
+  | {
+      type: 'role.permissions_changed';
+      roleId: string;
+      venueId: string;
+      changedBy: string;
+      permissionKeys: ReadonlyArray<string>;
+    }
   | { type: 'session.rejected'; reason: 'invalid_token' | 'revoked' | 'expired' }
   | { type: 'password.reset'; userId: string }
   | { type: 'pin.self_reset'; staffId: string; userId: string }
@@ -114,6 +130,20 @@ function toEntry(event: AuditEvent): AuditEntry {
         level: 'info',
         details: { staffId: event.staffId, userId: event.userId, venueId: event.venueId },
       };
+    case 'staff.updated':
+      return {
+        level: 'info',
+        details: { staffId: event.staffId, changedFields: event.changedFields.join(',') },
+      };
+    case 'staff.pin_set':
+      return { level: 'info', details: { staffId: event.staffId } };
+    case 'staff.removed':
+      return { level: 'info', details: { staffId: event.staffId } };
+    case 'role.permissions_changed':
+      return {
+        level: 'info',
+        details: { roleId: event.roleId, permissionKeys: event.permissionKeys.join(',') },
+      };
     case 'session.rejected':
       return { level: 'warn', details: { reason: event.reason } };
     case 'password.reset':
@@ -201,6 +231,38 @@ function rowOf(event: AuditEvent): AuditRow {
         actorId: event.staffId,
         entity: 'staff',
         entityId: event.staffId,
+      };
+    case 'staff.updated':
+      return {
+        venueId: event.venueId,
+        actorKind: 'staff',
+        actorId: event.updatedBy,
+        entity: 'staff',
+        entityId: event.staffId,
+      };
+    case 'staff.pin_set':
+      return {
+        venueId: event.venueId,
+        actorKind: 'staff',
+        actorId: event.setBy,
+        entity: 'staff',
+        entityId: event.staffId,
+      };
+    case 'staff.removed':
+      return {
+        venueId: event.venueId,
+        actorKind: 'staff',
+        actorId: event.removedBy,
+        entity: 'staff',
+        entityId: event.staffId,
+      };
+    case 'role.permissions_changed':
+      return {
+        venueId: event.venueId,
+        actorKind: 'staff',
+        actorId: event.changedBy,
+        entity: 'role',
+        entityId: event.roleId,
       };
     case 'password.reset':
       return {

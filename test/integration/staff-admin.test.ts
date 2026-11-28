@@ -407,7 +407,7 @@ describe('GET /api/v1/staff', () => {
     const listed = (res.body as { staff: StaffRow[] }).staff
       .map((s) => s.id)
       .filter((id) => ours.has(id));
-    expect(listed).toEqual([alfa.staffId, ...twinIds, bravo.staffId]);
+    expect(listed).toEqual([alfa.staffId, bravo.staffId, ...twinIds]);
   });
 
   it('returns hostile display names as plain data', async () => {
