@@ -151,7 +151,7 @@ describe('POST /api/v1/staff role limits', () => {
     const owner = await login(OWNER_EMAIL);
     const res = await invite(owner, OTHER_ROLE);
     expect(res.status).toBe(422);
-    expect(res.body.error.code).toBe('role_not_found');
+    expect(res.body).toEqual({ error: { code: 'role_not_found', message: 'Unknown role' } });
     expect(await inviteeCount()).toBe(0);
   });
 

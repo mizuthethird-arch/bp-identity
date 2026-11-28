@@ -19,9 +19,10 @@ import {
   insertStaffInvitation,
   invalidateOpenInvitations,
   markStaffInvitationUsed,
-  roleExists,
   updateInactiveStaffMember,
 } from './repositories/staff-invitation.repository.js';
+import { findRoleOfVenue } from './repositories/role-admin.repository.js';
+import { ROLE_OWNER } from './permissions.js';
 import { setStaffPinHash } from './repositories/staff-pin.repository.js';
 import { findStaffById, type StaffRecord } from './repositories/staff.repository.js';
 import {
@@ -49,6 +50,7 @@ export interface StaffInvitationServiceDeps {
 export interface InviteInput {
   venueId: string;
   invitedBy: string;
+  actorRoleKey: string;
   displayName: string;
   email: string;
   roleId: string;
@@ -57,7 +59,7 @@ export interface InviteInput {
 
 export type InviteResult =
   | { ok: true; staffId: string; expiresAt: Date }
-  | { ok: false; reason: 'role_not_found' | 'already_staff' };
+  | { ok: false; reason: 'role_not_found' | 'already_staff' | 'forbidden' };
 
 export interface AcceptInput {
   token: string;
@@ -95,7 +97,11 @@ export function createStaffInvitationService(
   const ttlMs = deps.invitationTtlMs ?? 48 * HOUR_MS;
 
   async function invite(input: InviteInput): Promise<InviteResult> {
-    if (!(await roleExists(pool, input.roleId))) return { ok: false, reason: 'role_not_found' };
+    const role = await findRoleOfVenue(pool, input.venueId, input.roleId);
+    if (!role) return { ok: false, reason: 'role_not_found' };
+    if (role.key === ROLE_OWNER && input.actorRoleKey !== ROLE_OWNER) {
+      return { ok: false, reason: 'forbidden' };
+    }
 
     const at = now();
     const email = input.email.trim().toLowerCase();

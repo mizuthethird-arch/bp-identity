@@ -957,6 +957,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         const result = await deps.invitations.invite({
           venueId: principal.venueId,
           invitedBy: principal.staffId,
+          actorRoleKey: principal.role,
           displayName: parsed.data.display_name,
           email: parsed.data.email,
           roleId: parsed.data.role_id,
@@ -964,6 +965,12 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         });
         if (!result.ok && result.reason === 'role_not_found') {
           res.status(422).json({ error: { code: 'role_not_found', message: 'Unknown role' } });
+          return;
+        }
+        if (!result.ok && result.reason === 'forbidden') {
+          res
+            .status(403)
+            .json({ error: { code: 'forbidden', message: 'Insufficient permissions' } });
           return;
         }
         if (!result.ok) {
