@@ -13,12 +13,15 @@ import { setPasswordHash } from './repositories/password-reset.repository.js';
 import {
   activateStaffMember,
   findStaffInvitation,
+  findInvitationDetails,
   findStaffMemberOfVenue,
   insertInactiveStaffMember,
   insertInvitedUser,
   insertStaffInvitation,
   invalidateOpenInvitations,
   markStaffInvitationUsed,
+  renameInvitedPerson,
+  type InvitationDetails,
   updateInactiveStaffMember,
 } from './repositories/staff-invitation.repository.js';
 import { findRoleOfVenue } from './repositories/role-admin.repository.js';
@@ -65,6 +68,7 @@ export interface AcceptInput {
   token: string;
   password: string;
   pin: string;
+  displayName?: string | undefined;
 }
 
 export type AcceptResult =
@@ -75,6 +79,7 @@ export type AcceptResult =
 
 export interface StaffInvitationService {
   invite(input: InviteInput): Promise<InviteResult>;
+  details(token: string): Promise<InvitationDetails | null>;
   accept(input: AcceptInput): Promise<AcceptResult>;
 }
 
@@ -141,6 +146,7 @@ export function createStaffInvitationService(
         staffId: memberId,
         tokenHash: sha256(token),
         expiresAt,
+        invitedBy: input.invitedBy,
         at,
       });
       await createOutbox({ producer: 'identity', venueId: input.venueId }).enqueue(
@@ -205,6 +211,9 @@ export function createStaffInvitationService(
       await setPasswordHash(conn, user.id, passwordHash, at);
       await setStaffPinHash(conn, found.staffId, pinHash, at, found.staffId);
       await activateStaffMember(conn, found.staffId);
+      if (input.displayName !== undefined) {
+        await renameInvitedPerson(conn, found.staffId, user.id, input.displayName);
+      }
       await markStaffInvitationUsed(conn, locked.id, at);
       await audit.record(
         {
@@ -224,5 +233,10 @@ export function createStaffInvitationService(
     return { ok: true, user, staff };
   }
 
-  return { invite, accept };
+  async function details(token: string): Promise<InvitationDetails | null> {
+    if (!TOKEN_SHAPE.test(token)) return null;
+    return findInvitationDetails(pool, sha256(token), now());
+  }
+
+  return { invite, details, accept };
 }

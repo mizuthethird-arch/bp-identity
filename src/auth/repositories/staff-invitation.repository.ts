@@ -6,6 +6,7 @@ export interface NewStaffInvitation {
   staffId: string;
   tokenHash: Buffer;
   expiresAt: Date;
+  invitedBy: string;
   at: Date;
 }
 
@@ -38,9 +39,16 @@ interface MemberRow extends RowDataPacket {
 
 export async function insertStaffInvitation(db: Db, invitation: NewStaffInvitation): Promise<void> {
   await db.execute(
-    `INSERT INTO staff_invitations (id, staff_id, token_hash, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?)`,
-    [invitation.id, invitation.staffId, invitation.tokenHash, invitation.expiresAt, invitation.at],
+    `INSERT INTO staff_invitations (id, staff_id, token_hash, expires_at, invited_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [
+      invitation.id,
+      invitation.staffId,
+      invitation.tokenHash,
+      invitation.expiresAt,
+      invitation.invitedBy,
+      invitation.at,
+    ],
   );
 }
 
@@ -81,6 +89,58 @@ export async function findStaffInvitation(
         isOpen: row.is_open === 1,
       }
     : null;
+}
+
+export interface InvitationDetails {
+  state: 'open' | 'expired' | 'used';
+  displayName: string;
+  email: string;
+  roleName: string;
+  invitedByName: string | null;
+  sentAt: Date;
+  expiresAt: Date;
+}
+
+interface DetailsRow extends RowDataPacket {
+  used: number;
+  expired: number;
+  display_name: string;
+  email: string;
+  role_name: string;
+  invited_by_name: string | null;
+  created_at: Date;
+  expires_at: Date;
+}
+
+/** Reads what the invitation page shows. The token hash is the only way in. */
+export async function findInvitationDetails(
+  db: Db,
+  tokenHash: Buffer,
+  at: Date,
+): Promise<InvitationDetails | null> {
+  const [rows] = await db.query<DetailsRow[]>(
+    `SELECT (i.used_at IS NOT NULL) AS used, (i.expires_at <= ?) AS expired,
+            sm.display_name, u.email, r.name AS role_name, inviter.display_name AS invited_by_name,
+            i.created_at, i.expires_at
+       FROM staff_invitations i
+       JOIN staff_members sm ON sm.id = i.staff_id
+       JOIN users u ON u.id = sm.user_id
+       JOIN roles r ON r.id = sm.role_id
+       LEFT JOIN staff_members inviter ON inviter.id = i.invited_by
+      WHERE i.token_hash = ?`,
+    [at, tokenHash],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    state: row.used === 1 ? 'used' : row.expired === 1 ? 'expired' : 'open',
+    displayName: row.display_name,
+    email: row.email,
+    roleName: row.role_name,
+    invitedByName: row.invited_by_name,
+    sentAt: row.created_at,
+    expiresAt: row.expires_at,
+  };
 }
 
 export async function markStaffInvitationUsed(db: Db, id: string, at: Date): Promise<void> {
@@ -136,4 +196,18 @@ export async function updateInactiveStaffMember(
 
 export async function activateStaffMember(db: Db, staffId: string): Promise<void> {
   await db.execute(`UPDATE staff_members SET is_active = 1 WHERE id = ?`, [staffId]);
+}
+
+/** Replaces the name of a person who accepts an invitation, on the person and on the account. */
+export async function renameInvitedPerson(
+  db: Db,
+  staffId: string,
+  userId: string,
+  displayName: string,
+): Promise<void> {
+  await db.execute(`UPDATE staff_members SET display_name = ? WHERE id = ?`, [
+    displayName,
+    staffId,
+  ]);
+  await db.execute(`UPDATE users SET display_name = ? WHERE id = ?`, [displayName, userId]);
 }
