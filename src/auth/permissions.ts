@@ -26,16 +26,25 @@ export class PermissionLockError extends Error {
 }
 
 /**
- * Throws PermissionLockError when the owner role would lose any owner-locked
- * permission. Other roles are not constrained.
+ * Throws PermissionLockError when the owner role would lose an owner-locked
+ * permission, or when any other role would hold one.
  */
 export function assertRoleKeepsLockedPermissions(
   roleKey: string,
   permissionsAfterChange: ReadonlyArray<string>,
 ): void {
-  if (roleKey !== ROLE_OWNER) return;
-
   const granted = new Set(permissionsAfterChange);
+
+  if (roleKey !== ROLE_OWNER) {
+    const held = OWNER_LOCKED_PERMISSIONS.filter((permission) => granted.has(permission));
+    if (held.length > 0) {
+      throw new PermissionLockError(
+        `Only the owner role may hold locked permissions: ${held.join(', ')}`,
+      );
+    }
+    return;
+  }
+
   const missing = OWNER_LOCKED_PERMISSIONS.filter((permission) => !granted.has(permission));
   if (missing.length > 0) {
     throw new PermissionLockError(`Owner role must keep locked permissions: ${missing.join(', ')}`);
