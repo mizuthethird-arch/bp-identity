@@ -41,6 +41,10 @@ interface RolesBody {
   permissions: PermissionView[];
 }
 
+interface MeBody {
+  permissions: string[];
+}
+
 interface IdRow extends RowDataPacket {
   id: string;
 }
@@ -73,7 +77,7 @@ const FLOOR_EMAIL = 'roles-admin-floor@example.com';
 const KITCHEN_EMAIL = 'roles-admin-kitchen@example.com';
 const ORIGIN = 'http://127.0.0.1:5283';
 const LOGIN = '/api/v1/staff/auth/login';
-const STAFF = '/api/v1/staff';
+const ME = '/api/v1/staff/auth/me';
 const ROLES = '/api/v1/roles';
 const OTHER_VENUE_ID = '99999999-9999-4999-8999-999999999999';
 const FLOOR_ROLE_ID = ROLE_IDS.floor;
@@ -157,6 +161,10 @@ function send(
 
 function errorBody(body: unknown): { code: string; reasons?: string[] } {
   return (body as { error: { code: string; reasons?: string[] } }).error;
+}
+
+function mePermissions(body: unknown): string[] {
+  return [...(body as MeBody).permissions].sort();
 }
 
 async function createStaffPerson(email: string, roleId: string): Promise<void> {
@@ -412,6 +420,40 @@ describe('PUT /api/v1/roles/:id/permissions', () => {
     expect(await grantKeys(OWNER_ROLE_ID)).toEqual(grantsBefore);
   });
 
+  it('answers 422 owner_locked_permission when a floor or kitchen role would hold a locked permission', async () => {
+    const owner = await login(OWNER_EMAIL);
+    const app = makeApp();
+    const attempts = [
+      { roleId: FLOOR_ROLE_ID, locked: 'staff.manage' },
+      { roleId: KITCHEN_ROLE_ID, locked: 'payments.refund' },
+    ];
+
+    for (const { roleId, locked } of attempts) {
+      const grantsBefore = await grantKeys(roleId);
+      const changesBefore = await permissionsChangedCount(roleId);
+
+      const res = await send(app, 'put', `${ROLES}/${roleId}/permissions`, owner, {
+        permissions: [...grantsBefore, locked],
+      });
+
+      expect(res.status).toBe(422);
+      expect(errorBody(res.body).code).toBe('owner_locked_permission');
+      expect(await grantKeys(roleId)).toEqual(grantsBefore);
+      expect(await permissionsChangedCount(roleId)).toBe(changesBefore);
+    }
+  });
+
+  it('grants an unlocked permission to a floor role', async () => {
+    const owner = await login(OWNER_EMAIL);
+
+    const res = await send(makeApp(), 'put', `${ROLES}/${FLOOR_ROLE_ID}/permissions`, owner, {
+      permissions: [...FLOOR_PERMISSIONS, 'customers.view'],
+    });
+
+    expect(res.status).toBe(200);
+    expect(await grantKeys(FLOOR_ROLE_ID)).toEqual([...FLOOR_PERMISSIONS, 'customers.view'].sort());
+  });
+
   it('accepts an owner role that keeps every owner-locked permission', async () => {
     const owner = await login(OWNER_EMAIL);
 
@@ -487,37 +529,40 @@ describe('PUT /api/v1/roles/:id/permissions', () => {
 });
 
 describe('role edits apply on the next request', () => {
-  it('lets a floor session list staff as soon as the owner grants staff.manage', async () => {
+  it('shows a floor session an unlocked permission as soon as the owner grants it', async () => {
     const app = makeApp();
     const floor = await login(FLOOR_EMAIL);
     const owner = await login(OWNER_EMAIL);
 
-    const before = await send(app, 'get', STAFF, floor);
+    const before = await send(app, 'get', ME, floor);
     const granted = await send(app, 'put', `${ROLES}/${FLOOR_ROLE_ID}/permissions`, owner, {
-      permissions: [...FLOOR_PERMISSIONS, 'staff.manage'],
+      permissions: [...FLOOR_PERMISSIONS, 'customers.view'],
     });
-    const after = await send(app, 'get', STAFF, floor);
+    const after = await send(app, 'get', ME, floor);
 
-    expect(before.status).toBe(403);
+    expect(before.status).toBe(200);
+    expect(mePermissions(before.body)).toEqual(FLOOR_PERMISSIONS);
     expect(granted.status).toBe(200);
     expect(after.status).toBe(200);
+    expect(mePermissions(after.body)).toEqual([...FLOOR_PERMISSIONS, 'customers.view'].sort());
   });
 
-  it('stops a floor session from listing staff as soon as the owner revokes staff.manage', async () => {
-    await setGrants(FLOOR_ROLE_ID, [...FLOOR_PERMISSIONS, 'staff.manage']);
+  it('stops a floor session from using an unlocked permission as soon as the owner revokes it', async () => {
+    await setGrants(FLOOR_ROLE_ID, [...FLOOR_PERMISSIONS, 'customers.view']);
     const app = makeApp();
     const floor = await login(FLOOR_EMAIL);
     const owner = await login(OWNER_EMAIL);
 
-    const before = await send(app, 'get', STAFF, floor);
+    const before = await send(app, 'get', ME, floor);
     const revoked = await send(app, 'put', `${ROLES}/${FLOOR_ROLE_ID}/permissions`, owner, {
       permissions: FLOOR_PERMISSIONS,
     });
-    const after = await send(app, 'get', STAFF, floor);
+    const after = await send(app, 'get', ME, floor);
 
     expect(before.status).toBe(200);
+    expect(mePermissions(before.body)).toContain('customers.view');
     expect(revoked.status).toBe(200);
-    expect(after.status).toBe(403);
-    expect(errorBody(after.body).code).toBe('forbidden');
+    expect(after.status).toBe(200);
+    expect(mePermissions(after.body)).toEqual(FLOOR_PERMISSIONS);
   });
 });
