@@ -31,7 +31,7 @@ function perStaffAndAddress(
  * authenticated requests count. Per staff member, then per address:
  * - invite: 20 an hour, 100 an hour (it sends mail)
  * - edit: 60 in 15 minutes, 300 in 15 minutes (edit or remove a person, role permissions, revoke a device)
- * - pin: 30 in 15 minutes, 120 in 15 minutes (each PIN set costs an argon2 hash)
+ * - pin: 30 in 15 minutes, 120 in 15 minutes (each PIN set costs an argon2 hash; also the own-PIN change)
  * - pairingCodes: 20 an hour, 100 an hour
  */
 export function createAdminLimits(store: RateLimitStore): AdminLimits {

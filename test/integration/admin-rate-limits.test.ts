@@ -80,6 +80,14 @@ const ROUTES: Route[] = [
     windowSeconds: QUARTER_HOUR,
   },
   {
+    name: 'set my own PIN',
+    method: 'put',
+    path: '/api/v1/staff/me/pin',
+    body: {},
+    limit: 30,
+    windowSeconds: QUARTER_HOUR,
+  },
+  {
     name: 'replace role permissions',
     method: 'put',
     path: `/api/v1/roles/${UNKNOWN_ID}/permissions`,
