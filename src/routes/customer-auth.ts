@@ -253,15 +253,18 @@ export function createCustomerAuthRouter(deps: CustomerAuthRouterDeps): Router {
     },
   );
 
-  /** Ends the session of the refresh cookie, if it is live, and clears both cookies. Always 204. */
+  /** Ends the session of the refresh cookie, if it is live, and clears both cookies. 401 without the refresh cookie, else 204. */
   router.post(
     '/api/v1/auth/logout',
     csrf,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
         const token = parseCookies(req.headers.cookie).get(refreshSpec.name);
-        const lookup =
-          token === undefined || token === '' ? null : await deps.refreshTokens.findByToken(token);
+        if (token === undefined || token === '') {
+          res.status(401).json(SESSION_EXPIRED_BODY);
+          return;
+        }
+        const lookup = await deps.refreshTokens.findByToken(token);
         if (lookup !== null && (await liveCustomerSession(lookup.sessionId)) !== null) {
           await deps.sessions.revoke(lookup.sessionId);
           await deps.refreshTokens.revokeFamily(lookup.familyId);

@@ -386,13 +386,25 @@ describe('me edge cases (integration)', () => {
 });
 
 describe('logout edge cases (integration)', () => {
-  it('returns 204 and clears cookies when no refresh cookie is sent', async () => {
+  it('returns 204 and clears cookies when only the access cookie is sent', async () => {
+    const { access, csrf } = await login();
+    const res = await request(makeApp())
+      .post(LOGOUT)
+      .set({
+        Cookie: cookieHeader({ bp_s_at: access, bp_csrf: csrf }),
+        Origin: ORIGIN,
+        'X-CSRF-Token': csrf,
+      });
+    expect(res.status).toBe(204);
+    expect(setCookies(res).some((l) => l.startsWith('bp_s_rt=;'))).toBe(true);
+  });
+
+  it('returns 401 when neither session cookie is sent', async () => {
     const { csrf } = await login();
     const res = await request(makeApp())
       .post(LOGOUT)
       .set({ Cookie: cookieHeader({ bp_csrf: csrf }), Origin: ORIGIN, 'X-CSRF-Token': csrf });
-    expect(res.status).toBe(204);
-    expect(setCookies(res).some((l) => l.startsWith('bp_s_rt=;'))).toBe(true);
+    expect(res.status).toBe(401);
   });
 
   it('returns 204 for an unknown refresh token and still clears cookies', async () => {
