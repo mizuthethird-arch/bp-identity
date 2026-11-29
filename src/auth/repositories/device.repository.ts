@@ -109,7 +109,7 @@ interface DeviceListRow extends RowDataPacket {
   revoked_at: Date | null;
 }
 
-/** Active devices, and devices revoked on or after `revokedSince`, newest first, at most `limit` rows. */
+/** Active devices first, then devices revoked on or after `revokedSince`, each newest first. At most `limit` rows. */
 export async function listDevicesOfVenue(
   db: Db,
   venueId: string,
@@ -120,7 +120,7 @@ export async function listDevicesOfVenue(
     `SELECT id, name, kind, last_seen_at, created_at, revoked_at
        FROM devices
       WHERE venue_id = ? AND (revoked_at IS NULL OR revoked_at >= ?)
-      ORDER BY created_at DESC, id DESC
+      ORDER BY (revoked_at IS NULL) DESC, created_at DESC, id DESC
       LIMIT ?`,
     [venueId, revokedSince, limit],
   );

@@ -24,6 +24,8 @@ export interface RateLimitRule {
   key: (req: Request) => string | undefined;
   /** Counts only requests answered with 400 or above, so a shared venue IP is not locked by successes. */
   failuresOnly?: boolean;
+  /** Counts only requests answered with one of these statuses. Takes precedence over failuresOnly. */
+  statuses?: readonly number[];
 }
 
 const RATE_LIMITED = {
@@ -90,9 +92,15 @@ export function createValkeyStore(client: Redis, prefix = 'rl:'): RateLimitStore
   };
 }
 
-function undoOnSuccess(store: RateLimitStore, key: string, res: Response): void {
+/** Takes the hit back when the response status is not one the rule counts. */
+function undoUnlessCounted(
+  store: RateLimitStore,
+  key: string,
+  res: Response,
+  counts: (status: number) => boolean,
+): void {
   res.on('finish', () => {
-    if (res.statusCode < 400) store.undo(key).catch(() => undefined);
+    if (!counts(res.statusCode)) store.undo(key).catch(() => undefined);
   });
 }
 
@@ -110,7 +118,12 @@ export function rateLimit(store: RateLimitStore, rules: RateLimitRule[]): Reques
         const key = `${rule.name}:${hashKey(value)}`;
         const hit = await store.hit(key, rule.windowMs);
         if (hit.count > rule.limit) waitMs = Math.max(waitMs, hit.resetMs);
-        if (rule.failuresOnly === true) undoOnSuccess(store, key, res);
+        if (rule.statuses !== undefined) {
+          const statuses = rule.statuses;
+          undoUnlessCounted(store, key, res, (status) => statuses.includes(status));
+        } else if (rule.failuresOnly === true) {
+          undoUnlessCounted(store, key, res, (status) => status >= 400);
+        }
       }
       if (waitMs === 0) {
         next();
