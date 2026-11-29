@@ -228,3 +228,35 @@ describe('T049 pairing failures add up across addresses', () => {
     });
   });
 });
+
+describe('T049 audit fixes for the pairing ceiling', () => {
+  it('does not let one address past its own limit use up the ceiling', async () => {
+    const [a, b] = twoInstances();
+    for (let i = 0; i < 60; i += 1) {
+      await csrfPost(i % 2 === 0 ? a : b, '/api/v1/devices/pair', '10.34.4.1', { code: '000000' });
+    }
+    for (let i = 0; i < 95; i += 1) {
+      const res = await csrfPost(a, '/api/v1/devices/pair', `10.34.5.${String(i)}`, {
+        code: '000000',
+      });
+      expect(res.status).toBe(410);
+    }
+    const res = await csrfPost(b, '/api/v1/devices/pair', '10.34.6.1', { code: '000000' });
+    expect(res.status).toBe(429);
+  });
+
+  it('does not count malformed pairing bodies toward the ceiling', async () => {
+    const [a, b] = twoInstances();
+    for (let i = 0; i < 100; i += 1) {
+      const res = await csrfPost(
+        i % 2 === 0 ? a : b,
+        '/api/v1/devices/pair',
+        `10.34.7.${String(i)}`,
+        {},
+      );
+      expect(res.status).toBe(400);
+    }
+    const res = await csrfPost(b, '/api/v1/devices/pair', '10.34.8.1', { code: '000000' });
+    expect(res.status).toBe(410);
+  });
+});

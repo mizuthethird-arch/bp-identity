@@ -102,7 +102,7 @@ describe('T049 device list keeps active devices and recent revocations only', ()
     expect(names).not.toContain(`${NAME_PREFIX}revoked-old`);
   });
 
-  it('marks revoked devices and orders the list newest first', async () => {
+  it('marks revoked devices and lists active ones first, newest first', async () => {
     await pool.query(`DELETE FROM devices WHERE name LIKE 'list-test-%'`);
     await insertDevices([
       { name: `${NAME_PREFIX}oldest`, createdAt: daysAgo(10), revokedAt: null },
@@ -112,8 +112,29 @@ describe('T049 device list keeps active devices and recent revocations only', ()
     const listed = (await listedNames()).filter((device) => device.name.startsWith(NAME_PREFIX));
     expect(listed).toEqual([
       { name: `${NAME_PREFIX}newest`, revoked: false },
-      { name: `${NAME_PREFIX}middle-revoked`, revoked: true },
       { name: `${NAME_PREFIX}oldest`, revoked: false },
+      { name: `${NAME_PREFIX}middle-revoked`, revoked: true },
+    ]);
+  });
+
+  it('keeps active devices in the list even when recent revocations fill the cap', async () => {
+    await pool.query(`DELETE FROM devices WHERE name LIKE 'list-test-%'`);
+    const active = Array.from({ length: 3 }, (_, i) => ({
+      name: `${NAME_PREFIX}keep-${String(i)}`,
+      createdAt: daysAgo(400 + i),
+      revokedAt: null,
+    }));
+    const revoked = Array.from({ length: 205 }, (_, i) => ({
+      name: `${NAME_PREFIX}flood-${String(i).padStart(3, '0')}`,
+      createdAt: daysAgo(1),
+      revokedAt: daysAgo(1),
+    }));
+    await insertDevices([...active, ...revoked]);
+    const listed = (await listedNames()).filter((device) => device.name.startsWith(NAME_PREFIX));
+    expect(listed.filter((device) => !device.revoked).map((device) => device.name)).toEqual([
+      `${NAME_PREFIX}keep-0`,
+      `${NAME_PREFIX}keep-1`,
+      `${NAME_PREFIX}keep-2`,
     ]);
   });
 

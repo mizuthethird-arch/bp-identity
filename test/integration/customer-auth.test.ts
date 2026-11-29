@@ -744,6 +744,25 @@ describe('POST /api/v1/auth/logout', () => {
     expect((await refresh(session)).status).toBe(401);
   });
 
+  it('answers 204 and clears both cookies with only the access cookie', async () => {
+    const customer = await seedCustomer();
+    const session = await loginCustomer(customer.email);
+
+    const res = await postJson(LOGOUT, {}, [accessCookie(session)]);
+
+    expect(res.status).toBe(204);
+    const lines = setCookies(res);
+    expect(cookieLine(lines, ACCESS_COOKIE)).toContain('Max-Age=0');
+    expect(cookieLine(lines, REFRESH_COOKIE)).toContain('Max-Age=0');
+  });
+
+  it('answers 401 when neither session cookie is sent', async () => {
+    const res = await postJson(LOGOUT, {});
+
+    expect(res.status).toBe(401);
+    expect(errorCode(res.body)).toBe('session_expired');
+  });
+
   it('answers 403 without the CSRF header [SEC]', async () => {
     const customer = await seedCustomer();
     const session = await loginCustomer(customer.email);

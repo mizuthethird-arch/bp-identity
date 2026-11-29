@@ -156,3 +156,20 @@ describe('T049 pairing failures add up across addresses', () => {
     expect((await post(apps[0], '10.9.3.1', {}, 410)).status).toBe(410);
   });
 });
+
+describe('T049 audit fixes for the pairing ceiling', () => {
+  it('pair: one address past its own limit does not move the ceiling', async () => {
+    const apps = pair((l) => l.pair);
+    for (let i = 0; i < 60; i += 1) {
+      await post(apps[i % 2] as Express, '10.9.4.1', {}, 410);
+    }
+    await spend(apps, 95, (app, i) => post(app, `10.9.5.${String(i)}`, {}, 410));
+    expect((await post(apps[0], '10.9.6.1', {}, 410)).status).toBe(429);
+  });
+
+  it('pair: malformed bodies answered 400 do not count toward the ceiling', async () => {
+    const apps = pair((l) => l.pair);
+    await spend(apps, 100, (app, i) => post(app, `10.9.7.${String(i)}`, {}, 400));
+    expect((await post(apps[1], '10.9.8.1', {}, 410)).status).toBe(410);
+  });
+});
