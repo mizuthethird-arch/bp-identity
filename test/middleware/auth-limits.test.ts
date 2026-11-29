@@ -121,3 +121,21 @@ describe('T037 auth limits shared by two instances', () => {
     expect((await post(apps[0], '10.6.0.1')).status).toBe(429);
   });
 });
+
+describe('T049 staff login failures are limited per email', () => {
+  it('login: 5 failed attempts per email in 15 minutes, from any address', async () => {
+    const apps = pair((l) => l.login);
+    await spend(apps, 5, (app, i) =>
+      post(app, `10.8.0.${String(i)}`, { email: 'ana@bar.es' }, 401),
+    );
+    const res = await post(apps[1], '10.8.0.9', { email: 'ANA@bar.es' }, 401);
+    expect(res.status).toBe(429);
+    expect(res.headers['retry-after']).toBe('900');
+  });
+
+  it('login: successful sign-ins do not count against the email', async () => {
+    const apps = pair((l) => l.login);
+    await spend(apps, 20, (app, i) => post(app, `10.8.1.${String(i)}`, { email: 'bea@bar.es' }));
+    expect((await post(apps[0], '10.8.1.99', { email: 'bea@bar.es' }, 401)).status).toBe(401);
+  });
+});
