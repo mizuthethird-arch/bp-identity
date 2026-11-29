@@ -204,6 +204,35 @@ describe('the 6-digit code in the magic-link email', () => {
     expect(res.body).toHaveProperty('error.attempts_left');
   });
 
+  it('counts down attempts_left for an unknown email exactly as for a known one [SEC]', async () => {
+    const unknown = 'countdown-nobody@example.com';
+    const left: number[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      const res = await verifyCode(unknown, '123456');
+      expect(res.status).toBe(400);
+      left.push((res.body as { error: { attempts_left: number } }).error.attempts_left);
+    }
+    expect(left).toEqual([4, 3, 2, 1]);
+
+    const fifth = await verifyCode(unknown, '123456');
+    expect(fifth.status).toBe(410);
+    expect(errorCode(fifth.body)).toBe('link_expired');
+  });
+
+  it('a new request restarts the countdown for an unknown email too [SEC]', async () => {
+    const unknown = 'restart-nobody@example.com';
+    await requestLink(unknown);
+    await verifyCode(unknown, '123456');
+    await verifyCode(unknown, '123456');
+    await passCooldown(unknown);
+    await requestLink(unknown);
+
+    const res = await verifyCode(unknown, '123456');
+
+    expect(res.status).toBe(400);
+    expect((res.body as { error: { attempts_left: number } }).error.attempts_left).toBe(4);
+  });
+
   it('a new request makes the old code stop working', async () => {
     await requestLink(ENCARGADO);
     const oldCode = codeFromLatestEmail();

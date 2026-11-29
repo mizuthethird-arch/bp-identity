@@ -47,6 +47,25 @@ export async function lastAttemptAt(
   return row.last_at;
 }
 
+/** How many attempts of one kind and outcome a subject (a hashed email) made since a moment. */
+export async function countSubjectAttempts(
+  pool: DbPool,
+  kind: AuthAttemptKind,
+  outcome: string,
+  subjectKey: string,
+  since: Date,
+): Promise<number> {
+  const [rows] = await pool.query<CountRow[]>(
+    `SELECT COUNT(*) AS total
+       FROM auth_attempts
+      WHERE kind = ? AND outcome = ? AND subject_hash = ? AND created_at >= ?`,
+    [kind, outcome, subjectKey, since],
+  );
+  // COUNT(*) always returns exactly one row.
+  const row = rows[0] as CountRow;
+  return Number(row.total);
+}
+
 /** Requests of one kind made from one hashed IP since a moment. */
 export async function countRequestsFromIp(
   pool: DbPool,
