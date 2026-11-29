@@ -1,4 +1,5 @@
 import type { RowDataPacket } from 'mysql2';
+import { OWNER_LOCKED_PERMISSIONS } from '../../auth/permissions.js';
 import type { DbPool } from '../pool.js';
 
 export type RoleKey = 'owner' | 'floor' | 'kitchen';
@@ -20,7 +21,6 @@ export interface PermissionSeed {
   key: string;
   label: string;
   group: string;
-  ownerLocked: boolean;
   fromDesign: boolean;
   defaults: Record<RoleKey, boolean>;
 }
@@ -37,7 +37,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'orders.view',
     label: 'View orders & live console',
     group: 'Orders',
-    ownerLocked: true,
     fromDesign: false,
     defaults: ALL(true, true, true),
   },
@@ -45,7 +44,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'orders.take',
     label: 'Take orders (bar, table, phone)',
     group: 'Orders',
-    ownerLocked: true,
     fromDesign: true,
     defaults: ALL(true, true, false),
   },
@@ -53,7 +51,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'console.status',
     label: 'Change status in the console',
     group: 'Orders',
-    ownerLocked: true,
     fromDesign: true,
     defaults: ALL(true, true, true),
   },
@@ -61,7 +58,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'products.soldout',
     label: 'Mark sold out',
     group: 'Orders',
-    ownerLocked: true,
     fromDesign: true,
     defaults: ALL(true, true, true),
   },
@@ -69,7 +65,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'orders.cancel',
     label: 'Cancel orders',
     group: 'Orders',
-    ownerLocked: true,
     fromDesign: true,
     defaults: ALL(true, false, false),
   },
@@ -77,7 +72,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'orders.pause',
     label: 'Pause online orders',
     group: 'Orders',
-    ownerLocked: true,
     fromDesign: false,
     defaults: ALL(true, false, false),
   },
@@ -85,7 +79,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'payments.collect',
     label: 'Charge (cash / card terminal), split bills',
     group: 'Payments',
-    ownerLocked: true,
     fromDesign: true,
     defaults: ALL(true, true, false),
   },
@@ -93,7 +86,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'payments.comp',
     label: 'Invitations & discounts',
     group: 'Payments',
-    ownerLocked: true,
     fromDesign: true,
     defaults: ALL(true, false, false),
   },
@@ -101,7 +93,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'payments.refund',
     label: 'Refunds',
     group: 'Payments',
-    ownerLocked: true,
     fromDesign: false,
     defaults: ALL(true, false, false),
   },
@@ -109,7 +100,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'shifts.manage',
     label: 'Open / close shift, cash count',
     group: 'Payments',
-    ownerLocked: true,
     fromDesign: false,
     defaults: ALL(true, true, false),
   },
@@ -117,7 +107,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'catalog.manage',
     label: 'Menu, products, prices, allergens',
     group: 'Management',
-    ownerLocked: true,
     fromDesign: true,
     defaults: ALL(true, false, false),
   },
@@ -125,7 +114,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'stock.adjust',
     label: 'Stock movements & counts',
     group: 'Management',
-    ownerLocked: true,
     fromDesign: true,
     defaults: ALL(true, false, false),
   },
@@ -133,7 +121,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'stock.manage',
     label: 'Stock items, suppliers, recipes',
     group: 'Management',
-    ownerLocked: true,
     fromDesign: true,
     defaults: ALL(true, false, false),
   },
@@ -141,7 +128,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'hours.manage',
     label: 'Hours, order rules, closures',
     group: 'Management',
-    ownerLocked: true,
     fromDesign: true,
     defaults: ALL(true, false, false),
   },
@@ -149,7 +135,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'reports.view',
     label: 'Reports & exports',
     group: 'Management',
-    ownerLocked: true,
     fromDesign: true,
     defaults: ALL(true, false, false),
   },
@@ -157,7 +142,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'customers.view',
     label: 'Customer list',
     group: 'Customers',
-    ownerLocked: true,
     fromDesign: true,
     defaults: ALL(true, false, false),
   },
@@ -165,7 +149,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'customers.privacy',
     label: 'GDPR data requests',
     group: 'Customers',
-    ownerLocked: true,
     fromDesign: false,
     defaults: ALL(true, false, false),
   },
@@ -173,7 +156,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'content.manage',
     label: 'Agenda, pages, FAQ, media',
     group: 'Content',
-    ownerLocked: true,
     fromDesign: false,
     defaults: ALL(true, false, false),
   },
@@ -181,7 +163,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'staff.manage',
     label: 'Staff, roles, PINs',
     group: 'Admin',
-    ownerLocked: true,
     fromDesign: true,
     defaults: ALL(true, false, false),
   },
@@ -189,7 +170,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'devices.manage',
     label: 'Pair / disconnect devices',
     group: 'Admin',
-    ownerLocked: true,
     fromDesign: true,
     defaults: ALL(true, false, false),
   },
@@ -197,7 +177,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'settings.manage',
     label: 'Bar data, demo mode, alerts',
     group: 'Admin',
-    ownerLocked: true,
     fromDesign: true,
     defaults: ALL(true, false, false),
   },
@@ -205,7 +184,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'audit.view',
     label: 'Audit log',
     group: 'Admin',
-    ownerLocked: true,
     fromDesign: false,
     defaults: ALL(true, false, false),
   },
@@ -213,7 +191,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'integrations.manage',
     label: 'Integrations, API keys, webhooks',
     group: 'Admin',
-    ownerLocked: true,
     fromDesign: false,
     defaults: ALL(true, false, false),
   },
@@ -221,7 +198,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'timeclock.self',
     label: 'Clock in / out',
     group: 'Staff (ext)',
-    ownerLocked: true,
     fromDesign: false,
     defaults: ALL(true, true, true),
   },
@@ -229,7 +205,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'schedule.manage',
     label: 'Rota & tips',
     group: 'Staff (ext)',
-    ownerLocked: true,
     fromDesign: false,
     defaults: ALL(true, false, false),
   },
@@ -237,7 +212,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'reservations.manage',
     label: 'Reservations & RSVPs',
     group: 'Growth (ext)',
-    ownerLocked: true,
     fromDesign: false,
     defaults: ALL(true, true, false),
   },
@@ -245,7 +219,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'growth.manage',
     label: 'Loyalty, promos, gift cards',
     group: 'Growth (ext)',
-    ownerLocked: true,
     fromDesign: false,
     defaults: ALL(true, false, false),
   },
@@ -253,7 +226,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'procurement.manage',
     label: 'Purchase orders & supplier invoices',
     group: 'Management',
-    ownerLocked: true,
     fromDesign: false,
     defaults: ALL(true, false, false),
   },
@@ -261,7 +233,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'fiscal.manage',
     label: 'Invoices, Z reports, accounting',
     group: 'Admin',
-    ownerLocked: true,
     fromDesign: false,
     defaults: ALL(true, false, false),
   },
@@ -269,7 +240,6 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
     key: 'hardware.manage',
     label: 'Printers & stations',
     group: 'Admin',
-    ownerLocked: true,
     fromDesign: false,
     defaults: ALL(true, false, false),
   },
@@ -277,18 +247,20 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionSeed> = [
 
 /**
  * Writes the permission catalog, the three system roles of a venue and their default
- * grants. Rows that already exist are left alone, so this can run again safely.
+ * grants. An existing permission keeps its label and group, but its owner-locked flag is
+ * refreshed from OWNER_LOCKED_PERMISSIONS. Safe to run again.
  */
 export async function seedReferenceData(pool: DbPool, venueId: string): Promise<void> {
   for (const permission of PERMISSION_CATALOG) {
     await pool.execute(
-      `INSERT IGNORE INTO permissions (\`key\`, label, grp, owner_locked, from_design)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO permissions (\`key\`, label, grp, owner_locked, from_design)
+       VALUES (?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE owner_locked = VALUES(owner_locked)`,
       [
         permission.key,
         permission.label,
         permission.group,
-        permission.ownerLocked ? 1 : 0,
+        OWNER_LOCKED_PERMISSIONS.includes(permission.key) ? 1 : 0,
         permission.fromDesign ? 1 : 0,
       ],
     );
