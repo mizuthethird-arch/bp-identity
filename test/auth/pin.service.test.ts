@@ -172,7 +172,41 @@ describe('createPinService.verify', () => {
 
     const result = await service().verify(STAFF_ID, 'wrong');
 
-    expect(result).toEqual({ ok: false, reason: 'locked', lockedUntil: FIFTEEN_MIN_LATER });
+    expect(result).toEqual({
+      ok: false,
+      reason: 'locked',
+      lockedUntil: new Date('2026-11-07T10:30:00.000Z'),
+    });
+  });
+
+  it.each([
+    [6, '2026-11-07T10:30:00.000Z'],
+    [7, '2026-11-07T11:00:00.000Z'],
+    [8, '2026-11-07T12:00:00.000Z'],
+  ])(
+    'doubles the lock on each failure after the lock: failure %i locks until %s',
+    async (count, until) => {
+      vi.mocked(findStaffPin).mockResolvedValue(pinRow({ failedAttempts: count - 1 }));
+      vi.mocked(recordPinFailure).mockResolvedValue(count);
+
+      const result = await service().verify(STAFF_ID, 'wrong');
+
+      expect(result).toEqual({ ok: false, reason: 'locked', lockedUntil: new Date(until) });
+      expect(recordPinFailure).toHaveBeenCalledWith(FAKE_POOL, STAFF_ID, NOW, new Date(until));
+    },
+  );
+
+  it('never locks for longer than one day', async () => {
+    vi.mocked(findStaffPin).mockResolvedValue(pinRow({ failedAttempts: 40 }));
+    vi.mocked(recordPinFailure).mockResolvedValue(41);
+
+    const result = await service().verify(STAFF_ID, 'wrong');
+
+    expect(result).toEqual({
+      ok: false,
+      reason: 'locked',
+      lockedUntil: new Date('2026-11-08T10:00:00.000Z'),
+    });
   });
 
   it('returns wrong_pin when the stored hash is malformed (argon2 throws, treated as mismatch)', async () => {
