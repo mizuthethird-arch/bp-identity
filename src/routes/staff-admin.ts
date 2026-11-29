@@ -15,6 +15,7 @@ import {
 } from '../auth/dto/staff-admin.dto.js';
 import type { RoleAdminService, ReplacePermissionsResult } from '../auth/role-admin.service.js';
 import type { SessionService } from '../auth/session.service.js';
+import type { AdminLimits } from '../middleware/admin-limits.js';
 import type { StaffAdminService, UpdateStaffResult } from '../auth/staff-admin.service.js';
 import { verifyStaffAccessToken } from '../auth/staff-token.js';
 import { csrfProtection } from '../middleware/csrf.js';
@@ -35,6 +36,7 @@ export interface StaffAdminRouterDeps {
   csrfAllowedOrigins: ReadonlyArray<string>;
   staff: StaffAdminService;
   roles: RoleAdminService;
+  adminLimits: AdminLimits;
 }
 
 type AuthenticatedRequest = Request & { staff: StaffPrincipal };
@@ -155,6 +157,7 @@ export function createStaffAdminRouter(deps: StaffAdminRouterDeps): Router {
     csrf,
     requestContext(),
     requireStaffManager,
+    deps.adminLimits.edit,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
         const staffId = staffIdSchema.safeParse(req.params.id);
@@ -193,6 +196,7 @@ export function createStaffAdminRouter(deps: StaffAdminRouterDeps): Router {
     csrf,
     requestContext(),
     requireStaffManager,
+    deps.adminLimits.pin,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
         const staffId = staffIdSchema.safeParse(req.params.id);
@@ -240,6 +244,7 @@ export function createStaffAdminRouter(deps: StaffAdminRouterDeps): Router {
     csrf,
     requestContext(),
     requireStaffManager,
+    deps.adminLimits.edit,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
         const staffId = staffIdSchema.safeParse(req.params.id);
@@ -288,6 +293,7 @@ export function createStaffAdminRouter(deps: StaffAdminRouterDeps): Router {
     csrf,
     requestContext(),
     requireStaffManager,
+    deps.adminLimits.edit,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
         const roleId = staffIdSchema.safeParse(req.params.id);

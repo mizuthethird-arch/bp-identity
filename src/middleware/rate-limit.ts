@@ -36,6 +36,9 @@ export function hashKey(value: string): string {
 
 export const byIp = (req: Request): string | undefined => req.ip;
 
+/** The acting staff member. Only set after requireStaff, so the rule skips anonymous requests. */
+export const byStaff = (req: Request): string | undefined => req.staff?.staffId;
+
 /** Counts by a string field of the JSON body, lower-cased and trimmed, such as the email. */
 export function byBodyField(field: string): (req: Request) => string | undefined {
   return (req) => {
