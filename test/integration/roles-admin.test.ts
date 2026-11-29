@@ -8,7 +8,12 @@ import { createApp } from '../../src/app.js';
 import { parseEnv } from '../../src/config/env.js';
 import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
-import { PERMISSION_CATALOG, ROLE_IDS } from '../../src/db/seed/reference-data.js';
+import {
+  PERMISSION_CATALOG,
+  ROLE_IDS,
+  seedReferenceData,
+} from '../../src/db/seed/reference-data.js';
+import { OWNER_LOCKED_PERMISSIONS } from '../../src/auth/permissions.js';
 import { runMigrations } from '../helpers/migrate.js';
 import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
 import { loginCsrf } from '../helpers/login-csrf.js';
@@ -309,6 +314,24 @@ describe('GET /api/v1/roles', () => {
       group: 'Admin',
       owner_locked: true,
     });
+  });
+
+  it('flags exactly the owner-locked permissions, also in a database seeded before the fix', async () => {
+    await pool.query('UPDATE permissions SET owner_locked = 1');
+    await seedReferenceData(pool, VENUE_ID);
+    const owner = await login(OWNER_EMAIL);
+
+    const res = await send(makeApp(), 'get', ROLES, owner);
+
+    expect(res.status).toBe(200);
+    const body = res.body as RolesBody;
+    expect(
+      body.permissions
+        .filter((p) => p.owner_locked)
+        .map((p) => p.key)
+        .sort(),
+    ).toEqual([...OWNER_LOCKED_PERMISSIONS].sort());
+    expect(body.permissions.find((p) => p.key === 'orders.view')?.owner_locked).toBe(false);
   });
 
   it('answers no-store on success', async () => {
