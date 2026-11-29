@@ -31,6 +31,8 @@ export function createAuthLimits(store: RateLimitStore, deviceCookieName: string
   const email = byBodyField('email');
   const byDevice = (req: Request): string | undefined =>
     parseCookies(req.headers.cookie).get(deviceCookieName);
+  /** One key for every address: the ceiling on failed pairing codes across all of them. */
+  const everyAddress = (): string => 'all';
   return {
     login: rateLimit(store, [
       { name: 'login-ip', limit: 10, windowMs: MINUTE_MS, key: byIp, failuresOnly: true },
@@ -74,6 +76,13 @@ export function createAuthLimits(store: RateLimitStore, deviceCookieName: string
     ]),
     pair: rateLimit(store, [
       { name: 'pair-ip', limit: 5, windowMs: FIFTEEN_MINUTES_MS, key: byIp, failuresOnly: true },
+      {
+        name: 'pair-all',
+        limit: 100,
+        windowMs: FIFTEEN_MINUTES_MS,
+        key: everyAddress,
+        failuresOnly: true,
+      },
     ]),
     customerRegister: rateLimit(store, [
       { name: 'customer-register-ip', limit: 10, windowMs: HOUR_MS, key: byIp },
