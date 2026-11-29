@@ -8,6 +8,7 @@ import { toLoginResponseDto, type SessionGrant } from '../auth/dto/login-respons
 import type { SessionService } from '../auth/session.service.js';
 import type { RefreshTokenService } from '../auth/refresh-token.service.js';
 import type { AuthLimits } from '../middleware/auth-limits.js';
+import type { AdminLimits } from '../middleware/admin-limits.js';
 import { requestContext, type RequestContext } from '../middleware/request-context.js';
 import {
   requireStaff,
@@ -73,6 +74,7 @@ export interface StaffSigningConfig {
 
 export interface StaffAuthRouterDeps {
   limits: AuthLimits;
+  adminLimits: AdminLimits;
   pool: DbPool;
   sessions: SessionService;
   refreshTokens: RefreshTokenService;
@@ -795,16 +797,22 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
   }
 
   // ── POST /api/v1/staff/auth/logout ─────────────────────────────────────────
-  // Accepts either a live access cookie or only the refresh cookie, so a client
-  // whose access token expired can still end its session.
+  // Needs a session cookie, the access or the refresh one, so a client whose access
+  // token expired can still end its session. Without either, 401.
   router.post(
     '/api/v1/staff/auth/logout',
     csrf,
     requestContext(),
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
-        const refreshToken = parseCookies(req.headers.cookie).get(refreshSpec.name);
-        if (refreshToken !== undefined && refreshToken !== '') {
+        const cookies = parseCookies(req.headers.cookie);
+        const accessToken = cookies.get(accessSpec.name) ?? '';
+        const refreshToken = cookies.get(refreshSpec.name) ?? '';
+        if (accessToken === '' && refreshToken === '') {
+          res.status(401).json(ERROR_SESSION_EXPIRED);
+          return;
+        }
+        if (refreshToken !== '') {
           // Look the token up without consuming it: logout must not trip the
           // reuse detector for the client's next request.
           const record = await deps.refreshTokens.findByToken(refreshToken);
@@ -945,6 +953,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
     csrf,
     requestContext(),
     requireStaffManager,
+    deps.adminLimits.invite,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
         const parsed = inviteStaffSchema.safeParse(req.body);

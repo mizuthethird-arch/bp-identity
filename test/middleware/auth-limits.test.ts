@@ -121,3 +121,38 @@ describe('T037 auth limits shared by two instances', () => {
     expect((await post(apps[0], '10.6.0.1')).status).toBe(429);
   });
 });
+
+describe('T049 staff login failures are limited per email', () => {
+  it('login: 5 failed attempts per email in 15 minutes, from any address', async () => {
+    const apps = pair((l) => l.login);
+    await spend(apps, 5, (app, i) =>
+      post(app, `10.8.0.${String(i)}`, { email: 'ana@bar.es' }, 401),
+    );
+    const res = await post(apps[1], '10.8.0.9', { email: 'ANA@bar.es' }, 401);
+    expect(res.status).toBe(429);
+    expect(res.headers['retry-after']).toBe('900');
+  });
+
+  it('login: successful sign-ins do not count against the email', async () => {
+    const apps = pair((l) => l.login);
+    await spend(apps, 20, (app, i) => post(app, `10.8.1.${String(i)}`, { email: 'bea@bar.es' }));
+    expect((await post(apps[0], '10.8.1.99', { email: 'bea@bar.es' }, 401)).status).toBe(401);
+  });
+});
+
+describe('T049 pairing failures add up across addresses', () => {
+  it('pair: 100 failures across addresses in 15 minutes limit every address', async () => {
+    const apps = pair((l) => l.pair);
+    await spend(apps, 100, (app, i) => post(app, `10.9.0.${String(i)}`, {}, 410));
+    const res = await post(apps[1], '10.9.1.1', {}, 410);
+    expect(res.status).toBe(429);
+    expect(res.headers['retry-after']).toBe('900');
+    expect((await post(apps[0], '10.9.0.1', {}, 200)).status).toBe(429);
+  });
+
+  it('pair: successful pairings do not count toward the ceiling', async () => {
+    const apps = pair((l) => l.pair);
+    await spend(apps, 100, (app, i) => post(app, `10.9.2.${String(i)}`, {}, 201));
+    expect((await post(apps[0], '10.9.3.1', {}, 410)).status).toBe(410);
+  });
+});

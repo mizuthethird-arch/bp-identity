@@ -110,13 +110,13 @@ describe('T037 limits on the real routes shared by two instances', () => {
     const [a, b] = twoInstances();
     for (let i = 0; i < 10; i += 1) {
       const res = await csrfPost(i % 2 === 0 ? a : b, '/api/v1/staff/auth/login', '10.30.0.1', {
-        email: KNOWN,
-        password: `wrong-${String(i)}`,
+        email: `attempt-${String(i)}@example.com`,
+        password: 'wrong',
       });
       expect(res.status).not.toBe(429);
     }
     const res = await csrfPost(b, '/api/v1/staff/auth/login', '10.30.0.1', {
-      email: KNOWN,
+      email: 'attempt-10@example.com',
       password: 'wrong',
     });
     expect(res.status).toBe(429);
@@ -167,5 +167,64 @@ describe('T037 limits on the real routes shared by two instances', () => {
     for (let i = 0; i < 60; i += 1)
       await csrfPost(i % 2 === 0 ? a : b, '/api/v1/staff/auth/refresh', '10.34.0.1', {});
     expect((await csrfPost(b, '/api/v1/staff/auth/refresh', '10.34.0.1', {})).status).toBe(429);
+  });
+});
+
+describe('T049 staff login failures are limited per email', () => {
+  it('limits a known and an unknown email after 5 failures, with the same answers', async () => {
+    const [a, b] = twoInstances();
+    const run = async (
+      email: string,
+      base: string,
+    ): Promise<Array<{ status: number; body: unknown }>> => {
+      const answers: Array<{ status: number; body: unknown }> = [];
+      for (let i = 0; i < 6; i += 1) {
+        const res = await csrfPost(
+          i % 2 === 0 ? a : b,
+          '/api/v1/staff/auth/login',
+          `${base}.${String(i)}`,
+          {
+            email,
+            password: 'wrong',
+          },
+        );
+        answers.push({ status: res.status, body: res.body });
+        if (res.status === 429) {
+          expect(Number(res.headers['retry-after'])).toBeGreaterThan(840);
+          expect(Number(res.headers['retry-after'])).toBeLessThanOrEqual(900);
+        }
+      }
+      return answers;
+    };
+    const known = await run(KNOWN, '10.33.0');
+    const unknown = await run(UNKNOWN, '10.33.1');
+    expect(known).toEqual(unknown);
+    expect(known[4]?.status).toBe(401);
+    expect(known[5]).toEqual({
+      status: 429,
+      body: { error: { code: 'rate_limited', message: 'Too many requests. Try again later.' } },
+    });
+  });
+});
+
+describe('T049 pairing failures add up across addresses', () => {
+  it('limits pairing guesses across addresses after 100 failed codes', async () => {
+    const [a, b] = twoInstances();
+    for (let i = 0; i < 100; i += 1) {
+      const res = await csrfPost(
+        i % 2 === 0 ? a : b,
+        '/api/v1/devices/pair',
+        `10.34.0.${String(i)}`,
+        {
+          code: '000000',
+        },
+      );
+      expect(res.status).toBe(410);
+    }
+    const res = await csrfPost(b, '/api/v1/devices/pair', '10.34.1.1', { code: '000000' });
+    expect(res.status).toBe(429);
+    expect(res.body).toEqual({
+      error: { code: 'rate_limited', message: 'Too many requests. Try again later.' },
+    });
   });
 });

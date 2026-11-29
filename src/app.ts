@@ -41,6 +41,7 @@ import { cookieSpec } from './auth/cookies.js';
 import type { ServiceClient } from './auth/service-token.service.js';
 import { createAuthLimits } from './middleware/auth-limits.js';
 import { createMemoryStore, type RateLimitStore } from './middleware/rate-limit.js';
+import { createAdminLimits } from './middleware/admin-limits.js';
 
 export interface AppDeps {
   env: Env;
@@ -66,10 +67,9 @@ export function createApp({
   const cookieOptions = { prefix: env.COOKIE_NAME_PREFIX, secure: env.COOKIE_SECURE };
   const csrfOrigins =
     env.CSRF_ALLOWED_ORIGINS.length > 0 ? env.CSRF_ALLOWED_ORIGINS : env.CORS_ORIGINS;
-  const limits = createAuthLimits(
-    rateLimitStore ?? createMemoryStore(),
-    cookieSpec('device', cookieOptions).name,
-  );
+  const rateStore = rateLimitStore ?? createMemoryStore();
+  const limits = createAuthLimits(rateStore, cookieSpec('device', cookieOptions).name);
+  const adminLimits = createAdminLimits(rateStore);
   const permissionCache = createPermissionCache({ pool });
   const sessions = createSessionService({ pool, sessionTtlSeconds: env.STAFF_REFRESH_TTL_SECONDS });
   const pins = createPinService({ pool });
@@ -125,6 +125,7 @@ export function createApp({
       app.use(
         createStaffAuthRouter({
           limits,
+          adminLimits,
           selfPins: createSelfPinService({ pool, audit }),
           pins,
           invitations: createStaffInvitationService({
@@ -155,6 +156,7 @@ export function createApp({
       );
       app.use(
         createStaffAdminRouter({
+          adminLimits,
           cookies: cookieOptions,
           signing,
           sessions,
@@ -178,6 +180,7 @@ export function createApp({
           permissionsForRole: (roleKey: string) => permissionCache.get(roleKey),
           csrfAllowedOrigins: csrfOrigins,
           pairLimit: limits.pair,
+          adminLimits,
           pairing: createDevicePairingService({
             pool,
             audit,

@@ -28,6 +28,7 @@ import {
 import type { DeviceAdminService } from '../auth/device-admin.service.js';
 import type { DevicePairingService } from '../auth/device-pairing.service.js';
 import type { SessionService } from '../auth/session.service.js';
+import type { AdminLimits } from '../middleware/admin-limits.js';
 import { verifyStaffAccessToken } from '../auth/staff-token.js';
 import type { StaffSigningConfig } from './staff-auth.js';
 import { csrfProtection } from '../middleware/csrf.js';
@@ -46,6 +47,7 @@ export interface DevicesRouterDeps {
   permissionsForRole: StaffAuthDeps['permissionsForRole'];
   csrfAllowedOrigins: ReadonlyArray<string>;
   pairLimit: RequestHandler;
+  adminLimits: AdminLimits;
   pairing: DevicePairingService;
   devices: DeviceAdminService;
 }
@@ -107,6 +109,7 @@ export function createDevicesRouter(deps: DevicesRouterDeps): Router {
     csrf,
     requestContext(),
     requireDeviceManager,
+    deps.adminLimits.pairingCodes,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
         const body = createPairingCodeSchema.safeParse(req.body);
@@ -183,6 +186,7 @@ export function createDevicesRouter(deps: DevicesRouterDeps): Router {
     csrf,
     requestContext(),
     requireDeviceManager,
+    deps.adminLimits.edit,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
         const deviceId = deviceIdSchema.safeParse(req.params.id);
