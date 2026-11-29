@@ -39,6 +39,7 @@ export interface PinService {
 
 const DEFAULT_MAX_ATTEMPTS = 5;
 const DEFAULT_LOCK_MINUTES = 15;
+const MAX_LOCK_MINUTES = 24 * 60;
 const PIN_PATTERN = /^\d{4,8}$/;
 const MINUTE_MS = 60_000;
 
@@ -68,8 +69,11 @@ export function createPinService(deps: PinServiceDeps): PinService {
   const lockMinutes = deps.lockMinutes ?? DEFAULT_LOCK_MINUTES;
   const now = deps.now ?? ((): Date => new Date());
 
-  function lockUntilFor(at: Date): Date {
-    return new Date(at.getTime() + lockMinutes * MINUTE_MS);
+  // Each failure after the first lock doubles the lock, up to a day, so slow guessing stalls.
+  function lockUntilFor(at: Date, failures: number): Date {
+    const doublings = Math.min(failures - maxAttempts, 16);
+    const minutes = Math.min(lockMinutes * 2 ** doublings, MAX_LOCK_MINUTES);
+    return new Date(at.getTime() + minutes * MINUTE_MS);
   }
 
   async function verify(staffId: string, pin: string): Promise<PinVerifyResult> {
@@ -97,11 +101,12 @@ export function createPinService(deps: PinServiceDeps): PinService {
     // The lock must be written in the same UPDATE that bumps the counter, so it is
     // armed from the count we just read plus one. The authoritative count returned
     // by the repository decides the result.
-    const lockUntil = row.failedAttempts + 1 >= maxAttempts ? lockUntilFor(at) : null;
+    const lockUntil =
+      row.failedAttempts + 1 >= maxAttempts ? lockUntilFor(at, row.failedAttempts + 1) : null;
     const failures = await recordPinFailure(pool, staffId, at, lockUntil);
 
     if (failures >= maxAttempts) {
-      return { ok: false, reason: 'locked', lockedUntil: lockUntilFor(at) };
+      return { ok: false, reason: 'locked', lockedUntil: lockUntilFor(at, failures) };
     }
 
     return { ok: false, reason: 'wrong_pin', attemptsLeft: maxAttempts - failures };
