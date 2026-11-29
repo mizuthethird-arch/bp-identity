@@ -12,7 +12,9 @@ import {
   revokeRefreshTokensOfStaff,
   revokeSessionsOfStaff,
   softDeleteStaffMember,
+  listSwitchablePeople,
   unlinkRememberedDevices,
+  type SwitchablePerson,
   updateStaffMember,
   type StaffMemberRecord,
 } from './repositories/staff-admin.repository.js';
@@ -62,6 +64,7 @@ export type RemoveStaffResult =
 
 export interface StaffAdminService {
   list(venueId: string): Promise<StaffMemberRecord[]>;
+  switchable(venueId: string): Promise<SwitchablePerson[]>;
   update(input: UpdateStaffInput): Promise<UpdateStaffResult>;
   setPin(input: SetStaffPinInput): Promise<SetStaffPinResult>;
   remove(input: RemoveStaffInput): Promise<RemoveStaffResult>;
@@ -218,6 +221,10 @@ export function createStaffAdminService(deps: StaffAdminServiceDeps): StaffAdmin
   return {
     list(venueId) {
       return listStaffOfVenue(pool, venueId, now());
+    },
+
+    switchable(venueId) {
+      return listSwitchablePeople(pool, venueId);
     },
 
     async update(input) {

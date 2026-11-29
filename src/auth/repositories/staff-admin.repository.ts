@@ -164,3 +164,36 @@ export async function unlinkRememberedDevicesOfUser(db: Db, userId: string): Pro
     [userId],
   );
 }
+
+export interface SwitchablePerson {
+  id: string;
+  displayName: string;
+  roleName: string;
+}
+
+interface SwitchableRow extends RowDataPacket {
+  id: string;
+  display_name: string;
+  role_name: string;
+}
+
+/** Active people of the venue who have a PIN, the only ones a shared tablet can switch to. */
+export async function listSwitchablePeople(
+  pool: DbPool,
+  venueId: string,
+): Promise<SwitchablePerson[]> {
+  const [rows] = await pool.query<SwitchableRow[]>(
+    `SELECT sm.id, sm.display_name, r.name AS role_name
+       FROM staff_members sm
+       JOIN roles r ON r.id = sm.role_id
+       JOIN staff_pins sp ON sp.staff_id = sm.id
+      WHERE sm.venue_id = ? AND sm.is_active = 1 AND sm.deleted_at IS NULL
+      ORDER BY sm.display_name, sm.id`,
+    [venueId],
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    displayName: row.display_name,
+    roleName: row.role_name,
+  }));
+}
