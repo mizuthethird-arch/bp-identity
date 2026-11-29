@@ -113,6 +113,28 @@ export function createStaffAdminRouter(deps: StaffAdminRouterDeps): Router {
     permissionsForRole: deps.permissionsForRole,
   };
   const requireStaffManager = requireStaff(staffAuthDeps, 'staff.manage');
+  const requireAnyStaff = requireStaff(staffAuthDeps);
+
+  router.get(
+    '/api/v1/staff/auth/people',
+    requireAnyStaff,
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        const principal = (req as AuthenticatedRequest).staff;
+        const people = await deps.staff.switchable(principal.venueId);
+        res.status(200).json({
+          people: people.map((person) => ({
+            id: person.id,
+            display_name: person.displayName,
+            role_name: person.roleName,
+            is_self: person.id === principal.staffId,
+          })),
+        });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
 
   router.get(
     '/api/v1/staff',
