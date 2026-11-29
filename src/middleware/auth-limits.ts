@@ -34,6 +34,13 @@ export function createAuthLimits(store: RateLimitStore, deviceCookieName: string
   return {
     login: rateLimit(store, [
       { name: 'login-ip', limit: 10, windowMs: MINUTE_MS, key: byIp, failuresOnly: true },
+      {
+        name: 'login-email',
+        limit: 5,
+        windowMs: FIFTEEN_MINUTES_MS,
+        key: email,
+        failuresOnly: true,
+      },
     ]),
     magicLink: rateLimit(store, [
       { name: 'magic-link-ip', limit: 10, windowMs: FIFTEEN_MINUTES_MS, key: byIp },
