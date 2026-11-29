@@ -94,9 +94,41 @@ describe('assertRoleKeepsLockedPermissions', () => {
     }).not.toThrow();
   });
 
-  it('does not constrain non-owner roles even when they hold locked permissions', () => {
+  it('refuses every owner-locked permission on a non-owner role', () => {
+    for (const roleKey of [ROLE_FLOOR, ROLE_KITCHEN]) {
+      for (const locked of OWNER_LOCKED_PERMISSIONS) {
+        expect(() => {
+          assertRoleKeepsLockedPermissions(roleKey, ['orders.view', locked]);
+        }).toThrow(PermissionLockError);
+      }
+    }
+  });
+
+  it('names the locked permissions a non-owner role may not hold', () => {
     expect(() => {
-      assertRoleKeepsLockedPermissions(ROLE_FLOOR, ['staff.manage']);
+      assertRoleKeepsLockedPermissions(ROLE_FLOOR, [
+        'staff.manage',
+        'payments.refund',
+        'orders.view',
+      ]);
+    }).toThrow('Only the owner role may hold locked permissions: staff.manage, payments.refund');
+  });
+
+  it('gives a non-owner role the owner_locked_permission code', () => {
+    let caught: unknown;
+    try {
+      assertRoleKeepsLockedPermissions(ROLE_KITCHEN, ['payments.refund']);
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(PermissionLockError);
+    expect((caught as PermissionLockError).code).toBe('owner_locked_permission');
+  });
+
+  it('passes for a non-owner role with only unlocked permissions', () => {
+    expect(() => {
+      assertRoleKeepsLockedPermissions(ROLE_FLOOR, ['orders.view', 'customers.view']);
     }).not.toThrow();
   });
 });
