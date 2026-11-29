@@ -13,6 +13,7 @@ import {
   recordAuthAttempt,
   lastAttemptAt,
   countRequestsFromIp,
+  countSubjectAttempts,
 } from './repositories/auth-attempt.repository.js';
 import {
   consumeMagicLink,
@@ -328,10 +329,24 @@ export function createMagicLinkService(deps: MagicLinkServiceDeps): MagicLinkSer
       return { ok: false, reason: 'invalid_code', attemptsLeft };
     };
 
+    // An address with no link counts its wrong codes like a real link does, restarting at
+    // each request, so the countdown and the final 410 do not tell the two cases apart.
+    const withoutLink = async (): Promise<MagicLinkVerifyResult> => {
+      const lastRequestAt = await lastAttemptAt(pool, 'magic_link', 'requested', subjectKey);
+      const from = lastRequestAt !== null && lastRequestAt > since ? lastRequestAt : since;
+      const attempts =
+        1 + (await countSubjectAttempts(pool, 'magic_link', 'code_wrong', subjectKey, from));
+      if (attempts >= CODE_LINK_ATTEMPTS) {
+        await recordAttempt(subjectKey, input.ipHash, 'code_wrong', at);
+        return { ok: false, reason: 'link_expired' };
+      }
+      return wrong(CODE_LINK_ATTEMPTS - attempts);
+    };
+
     const user = await findActiveUserByEmail(pool, email);
-    if (!user) return wrong(CODE_LINK_ATTEMPTS - 1);
+    if (!user) return withoutLink();
     const link = await findLatestLinkForUser(pool, user.id);
-    if (!link) return wrong(CODE_LINK_ATTEMPTS - 1);
+    if (!link) return withoutLink();
 
     if (link.usedAt !== null || link.expiresAt <= at || link.codeAttempts >= CODE_LINK_ATTEMPTS) {
       await recordAttempt(subjectKey, input.ipHash, 'expired', at);
