@@ -320,6 +320,37 @@ describe('GET /api/v1/staff', () => {
     expect(staff.some((s) => s.id === elsewhere.staffId)).toBe(false);
   });
 
+  it('answers at most 100 people, the first by name, however many the venue has', async () => {
+    const bulk = Array.from({ length: 101 }, (_, index) => ({
+      userId: randomUUID(),
+      staffId: randomUUID(),
+      email: `staff-admin-bulk-${String(index)}@example.com`,
+      name: `zzz Bulk ${String(index).padStart(3, '0')}`,
+    }));
+    await pool.query(`INSERT INTO users (id, email, password_hash, display_name, kind) VALUES ?`, [
+      bulk.map((b) => [b.userId, b.email, 'x', b.name, 'staff']),
+    ]);
+    await pool.query(
+      `INSERT INTO staff_members (id, venue_id, user_id, role_id, display_name, is_active) VALUES ?`,
+      [bulk.map((b) => [b.staffId, VENUE_ID, b.userId, ROLE_IDS.floor, b.name, 1])],
+    );
+    try {
+      const owner = await login(OWNER_EMAIL);
+
+      const res = await send(makeApp(), 'get', STAFF, owner);
+
+      const staff = (res.body as { staff: StaffRow[] }).staff;
+      expect(res.status).toBe(200);
+      expect(staff).toHaveLength(100);
+      expect(staff.some((s) => s.email === OWNER_EMAIL)).toBe(true);
+    } finally {
+      await pool.query(`DELETE FROM staff_members WHERE user_id IN (?)`, [
+        bulk.map((b) => b.userId),
+      ]);
+      await pool.query(`DELETE FROM users WHERE id IN (?)`, [bulk.map((b) => b.userId)]);
+    }
+  });
+
   it('returns only the public fields, never a PIN hash, password hash or token', async () => {
     const person = await createPerson({
       displayName: 'Staff Admin Sin Secretos',

@@ -59,7 +59,10 @@ function toStaffMemberRecord(row: StaffMemberRow): StaffMemberRecord {
   };
 }
 
-/** Lists the people of one venue who are not removed, by display name then id. */
+/** The most people the list answers. The panel refuses a longer list, so the API never sends one. */
+export const MAX_LISTED_STAFF = 100;
+
+/** Lists up to MAX_LISTED_STAFF people of one venue who are not removed, by display name then id. */
 export async function listStaffOfVenue(
   pool: DbPool,
   venueId: string,
@@ -68,8 +71,9 @@ export async function listStaffOfVenue(
   const [rows] = await pool.query<StaffMemberRow[]>(
     `${MEMBER_SELECT}
       WHERE sm.venue_id = ? AND sm.deleted_at IS NULL
-      ORDER BY sm.display_name, sm.id`,
-    [at, venueId],
+      ORDER BY sm.display_name, sm.id
+      LIMIT ?`,
+    [at, venueId, MAX_LISTED_STAFF],
   );
   return rows.map(toStaffMemberRecord);
 }
