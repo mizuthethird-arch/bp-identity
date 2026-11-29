@@ -206,3 +206,25 @@ describe('T049 staff login failures are limited per email', () => {
     });
   });
 });
+
+describe('T049 pairing failures add up across addresses', () => {
+  it('limits pairing guesses across addresses after 100 failed codes', async () => {
+    const [a, b] = twoInstances();
+    for (let i = 0; i < 100; i += 1) {
+      const res = await csrfPost(
+        i % 2 === 0 ? a : b,
+        '/api/v1/devices/pair',
+        `10.34.0.${String(i)}`,
+        {
+          code: '000000',
+        },
+      );
+      expect(res.status).toBe(410);
+    }
+    const res = await csrfPost(b, '/api/v1/devices/pair', '10.34.1.1', { code: '000000' });
+    expect(res.status).toBe(429);
+    expect(res.body).toEqual({
+      error: { code: 'rate_limited', message: 'Too many requests. Try again later.' },
+    });
+  });
+});
