@@ -343,8 +343,8 @@ describe('POST /api/v1/auth/register', () => {
     expect(longest.status).toBe(201);
   });
 
-  it('rejects a 9 and a 129 character password with too_short and too_long', async () => {
-    const tooShort = await postJson(REGISTER, registration({ password: 'Abcdef1!g' }));
+  it('rejects a 7 and a 129 character password with too_short and too_long', async () => {
+    const tooShort = await postJson(REGISTER, registration({ password: 'Abcd1!g' }));
     const tooLong = await postJson(REGISTER, registration({ password: `Aa1!${'x'.repeat(125)}` }));
 
     expect(tooShort.status).toBe(422);

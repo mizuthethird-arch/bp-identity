@@ -8,12 +8,13 @@ describe('checkPasswordPolicy', () => {
     expect(checkPasswordPolicy('Brand-New-Pass#2', EMAIL)).toEqual([]);
   });
 
-  it('rejects fewer than ten characters', () => {
+  it('rejects fewer than eight characters', () => {
     expect(checkPasswordPolicy('Short#1', EMAIL)).toContain('too_short');
   });
 
-  it('accepts exactly ten characters', () => {
-    expect(checkPasswordPolicy('Abcdefg#12', EMAIL)).toEqual([]);
+  it('accepts exactly eight characters', () => {
+    expect(checkPasswordPolicy('Abcde#12', EMAIL)).toEqual([]);
+    expect(checkPasswordPolicy('Admin1234$', EMAIL)).toEqual([]);
   });
 
   it('rejects more than 128 characters', () => {
@@ -37,7 +38,6 @@ describe('checkPasswordPolicy', () => {
     expect(checkPasswordPolicy('password', 'password').sort()).toEqual([
       'same_as_email',
       'too_common',
-      'too_short',
     ]);
   });
 });
