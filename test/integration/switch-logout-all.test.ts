@@ -246,6 +246,46 @@ describe('POST /api/v1/staff/auth/logout?all=true', () => {
   });
 });
 
+describe('POST /api/v1/staff/auth/logout with only the access cookie', () => {
+  it('ends the session of that access token', async () => {
+    const tokens = await login();
+    const app = makeApp();
+
+    const out = await withCookies(request(app).post(LOGOUT), {
+      access: tokens.access,
+      csrf: tokens.csrf,
+    });
+
+    expect(out.status).toBe(204);
+    const me = await request(app).get(ME).set('Cookie', `bp_s_at=${tokens.access}`);
+    expect(me.status).toBe(401);
+  });
+
+  it('also revokes the refresh tokens of that session', async () => {
+    const tokens = await login();
+    const app = makeApp();
+
+    await withCookies(request(app).post(LOGOUT), { access: tokens.access, csrf: tokens.csrf });
+
+    const refresh = await withCookies(request(app).post(REFRESH), {
+      refresh: tokens.refresh,
+      csrf: tokens.csrf,
+    });
+    expect(refresh.status).toBe(401);
+  });
+
+  it('still answers 204 for an access token that is not valid [SEC]', async () => {
+    const tokens = await login();
+
+    const out = await withCookies(request(makeApp()).post(LOGOUT), {
+      access: 'not.a.token',
+      csrf: tokens.csrf,
+    });
+
+    expect(out.status).toBe(204);
+  });
+});
+
 describe('POST /api/v1/staff/auth/switch', () => {
   const body = (staffId: string, pin: string): { staff_id: string; pin: string } => ({
     staff_id: staffId,

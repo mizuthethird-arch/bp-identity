@@ -556,6 +556,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
     csrf,
     requestContext(),
     requireAuth,
+    deps.adminLimits.pin,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
         res.setHeader('Cache-Control', 'no-store');
@@ -821,6 +822,14 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
             await deps.refreshTokens.revokeFamily(record.familyId);
             if (req.query.all === 'true') {
               await revokeEverywhere(record.sessionId);
+            }
+          }
+        } else {
+          const claims = await verifyStaffAccessToken(accessToken, verifyConfig(deps));
+          if (claims !== null) {
+            await deps.sessions.revoke(claims.sid);
+            if (req.query.all === 'true') {
+              await revokeEverywhere(claims.sid);
             }
           }
         }
