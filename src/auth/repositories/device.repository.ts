@@ -109,13 +109,20 @@ interface DeviceListRow extends RowDataPacket {
   revoked_at: Date | null;
 }
 
-export async function listDevicesOfVenue(db: Db, venueId: string): Promise<DeviceListRecord[]> {
+/** Active devices, and devices revoked on or after `revokedSince`, newest first, at most `limit` rows. */
+export async function listDevicesOfVenue(
+  db: Db,
+  venueId: string,
+  revokedSince: Date,
+  limit: number,
+): Promise<DeviceListRecord[]> {
   const [rows] = await db.query<DeviceListRow[]>(
     `SELECT id, name, kind, last_seen_at, created_at, revoked_at
        FROM devices
-      WHERE venue_id = ?
-      ORDER BY created_at, id`,
-    [venueId],
+      WHERE venue_id = ? AND (revoked_at IS NULL OR revoked_at >= ?)
+      ORDER BY created_at DESC, id DESC
+      LIMIT ?`,
+    [venueId, revokedSince, limit],
   );
   return rows.map((row) => ({
     id: row.id,

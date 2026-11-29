@@ -37,6 +37,9 @@ export interface DeviceAdminService {
   heartbeat(token: string): Promise<boolean>;
 }
 
+const REVOKED_HISTORY_MS = 30 * 24 * 60 * 60 * 1000;
+const LIST_LIMIT = 200;
+
 /** Devices of one venue: list them, disconnect one, and keep paired devices alive. */
 export function createDeviceAdminService(deps: DeviceAdminServiceDeps): DeviceAdminService {
   const { pool, audit } = deps;
@@ -76,7 +79,8 @@ export function createDeviceAdminService(deps: DeviceAdminServiceDeps): DeviceAd
 
   return {
     list(venueId) {
-      return listDevicesOfVenue(pool, venueId);
+      const revokedSince = new Date(now().getTime() - REVOKED_HISTORY_MS);
+      return listDevicesOfVenue(pool, venueId, revokedSince, LIST_LIMIT);
     },
 
     revoke(input) {
