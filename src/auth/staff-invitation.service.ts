@@ -104,7 +104,7 @@ export function createStaffInvitationService(
   async function invite(input: InviteInput): Promise<InviteResult> {
     const role = await findRoleOfVenue(pool, input.venueId, input.roleId);
     if (!role) return { ok: false, reason: 'role_not_found' };
-    if (role.key === ROLE_OWNER && input.actorRoleKey !== ROLE_OWNER) {
+    if (role.key === ROLE_OWNER) {
       return { ok: false, reason: 'forbidden' };
     }
 

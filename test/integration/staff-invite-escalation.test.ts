@@ -155,10 +155,12 @@ describe('POST /api/v1/staff role limits', () => {
     expect(await inviteeCount()).toBe(0);
   });
 
-  it('lets the owner invite to the owner role', async () => {
+  it('refuses an invitation to the owner role even from the owner', async () => {
     const owner = await login(OWNER_EMAIL);
     const res = await invite(owner, ROLE_IDS.owner);
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: { code: 'forbidden', message: 'Insufficient permissions' } });
+    expect(await inviteeCount()).toBe(0);
   });
 
   it('lets a non-owner manager invite to a non-owner role', async () => {

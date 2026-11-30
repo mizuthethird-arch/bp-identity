@@ -277,7 +277,7 @@ describe('owner role assignment', () => {
     expect(await auditCountOf('staff.updated', kitchen.staffId)).toBe(0);
   });
 
-  it('lets an owner promote a person to owner', async () => {
+  it('does not let even an owner promote a person to owner', async () => {
     const person = await createPerson({
       displayName: 'Escalacion Ascenso',
       roleId: ROLE_IDS.floor,
@@ -288,8 +288,8 @@ describe('owner role assignment', () => {
       role_id: ROLE_IDS.owner,
     });
 
-    expect(res.status).toBe(200);
-    expect(await memberOf(person.staffId)).toMatchObject({ role_id: ROLE_IDS.owner });
+    expect(res.status).toBe(403);
+    expect(await memberOf(person.staffId)).toMatchObject({ role_id: ROLE_IDS.floor });
   });
 });
 
