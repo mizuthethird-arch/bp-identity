@@ -89,9 +89,9 @@ function canManageMember(actorRoleKey: string, memberRoleKey: string): boolean {
   return actorRoleKey === ROLE_OWNER || memberRoleKey !== ROLE_OWNER;
 }
 
-/** Only an owner may give the owner role. */
-function canAssignRole(actorRoleKey: string, roleKey: string): boolean {
-  return actorRoleKey === ROLE_OWNER || roleKey !== ROLE_OWNER;
+/** The owner role is set by the developer, never through the API. */
+function canAssignRole(roleKey: string, currentRoleKey: string): boolean {
+  return roleKey !== ROLE_OWNER || currentRoleKey === ROLE_OWNER;
 }
 
 /** A caller may not change their own role or activity. */
@@ -135,7 +135,7 @@ export function createStaffAdminService(deps: StaffAdminServiceDeps): StaffAdmin
         ? { id: member.roleId, key: member.roleKey, name: member.roleName }
         : await findRoleOfVenue(conn, input.venueId, input.roleId);
     if (!role) return { ok: false, reason: 'role_not_found' };
-    if (!canAssignRole(input.actorRoleKey, role.key)) return { ok: false, reason: 'forbidden' };
+    if (!canAssignRole(role.key, member.roleKey)) return { ok: false, reason: 'forbidden' };
 
     const isActive = input.isActive ?? member.isActive;
     if (removesLastOwner(member, activeOwnerIds, { roleKey: role.key, isActive })) {
