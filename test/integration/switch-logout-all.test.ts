@@ -8,6 +8,12 @@ import { parseEnv } from '../../src/config/env.js';
 import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
 import { createPinService } from '../../src/auth/pin.service.js';
+import { importSigningKey } from '../../src/auth/signing-keys.js';
+import {
+  signStaffAccessToken,
+  verifyStaffAccessToken,
+  type StaffTokenConfig,
+} from '../../src/auth/staff-token.js';
 import { runMigrations } from '../helpers/migrate.js';
 import {
   seedLoginFixtures,
@@ -283,6 +289,82 @@ describe('POST /api/v1/staff/auth/logout with only the access cookie', () => {
     });
 
     expect(out.status).toBe(204);
+  });
+});
+
+const SHORT_SESSION_SECONDS = 15;
+// The API tolerates a clock difference, so a token is refused once it is that much past its end.
+const SECONDS_AFTER_EXPIRY = SHORT_SESSION_SECONDS + env.JWT_CLOCK_SKEW_SECONDS + 5;
+
+function staffTokenConfig(): StaffTokenConfig {
+  return {
+    keys: env.signingKeys.map(importSigningKey),
+    activeKid: env.JWT_ACTIVE_KID,
+    issuer: env.JWT_ISSUER,
+    audience: env.JWT_AUDIENCE_STAFF,
+    clockSkewSeconds: 0,
+  };
+}
+
+/** The same session with an access token of 15 seconds, issued the given seconds ago. */
+async function shortAccessIssued(access: string, secondsAgo: number): Promise<string> {
+  const claims = await verifyStaffAccessToken(access, staffTokenConfig());
+  if (!claims) throw new Error('login did not issue a valid access token');
+  const issuedAt = new Date(Date.now() - secondsAgo * 1000);
+  return signStaffAccessToken(claims, staffTokenConfig(), SHORT_SESSION_SECONDS, issuedAt);
+}
+
+describe('POST /api/v1/staff/auth/logout with a 15 second session', () => {
+  it('still accepts the session 10 seconds after sign-in', async () => {
+    const tokens = await login();
+    const access = await shortAccessIssued(tokens.access, 10);
+
+    const me = await request(makeApp()).get(ME).set('Cookie', `bp_s_at=${access}`);
+
+    expect(me.status).toBe(200);
+  });
+
+  it('refuses the session once the 15 seconds and the clock tolerance have passed, with session_expired', async () => {
+    const tokens = await login();
+    const access = await shortAccessIssued(tokens.access, SECONDS_AFTER_EXPIRY);
+
+    const me = await request(makeApp()).get(ME).set('Cookie', `bp_s_at=${access}`);
+
+    expect(me.status).toBe(401);
+    expect((me.body as { error: { code: string } }).error.code).toBe('session_expired');
+  });
+
+  it('logs out with an expired access token and a refresh cookie: 204, cookies cleared, session ended', async () => {
+    const tokens = await login();
+    const access = await shortAccessIssued(tokens.access, SECONDS_AFTER_EXPIRY);
+    const app = makeApp();
+
+    const out = await withCookies(request(app).post(LOGOUT), {
+      access,
+      refresh: tokens.refresh,
+      csrf: tokens.csrf,
+    });
+
+    expect(out.status).toBe(204);
+    expect(setCookies(out).join('\n')).toMatch(/bp_s_at=;/);
+    const refresh = await withCookies(request(app).post(REFRESH), {
+      refresh: tokens.refresh,
+      csrf: tokens.csrf,
+    });
+    expect(refresh.status).toBe(401);
+  });
+
+  it('logs out with only an expired access token: 204 and cookies cleared', async () => {
+    const tokens = await login();
+    const access = await shortAccessIssued(tokens.access, SECONDS_AFTER_EXPIRY);
+
+    const out = await withCookies(request(makeApp()).post(LOGOUT), {
+      access,
+      csrf: tokens.csrf,
+    });
+
+    expect(out.status).toBe(204);
+    expect(setCookies(out).join('\n')).toMatch(/bp_s_at=;/);
   });
 });
 
