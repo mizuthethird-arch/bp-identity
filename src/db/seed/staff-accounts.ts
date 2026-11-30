@@ -30,11 +30,11 @@ export const DEV_STAFF_ACCOUNTS: readonly StaffAccountSeed[] = [
 // Each lookup must return exactly one row. The tuple schemas check that and return the values
 // without an optional access.
 const oneId = z.tuple([z.object({ id: z.string() })]);
-const oneCount = z.tuple([z.object({ n: z.coerce.number() })]);
 
 /**
- * Creates each account's user, staff membership and PIN in the given venue. Existing rows are
- * left as they are, so running it again changes nothing. The input is validated before any
+ * Creates each account's user, staff membership and PIN in the given venue. Existing users and
+ * memberships are left as they are. The PIN is set again every time, so a test account always
+ * opens with the PIN listed here, even after someone changed it or it got locked. The input is validated before any
  * write, so a bad account writes nothing.
  */
 export async function seedStaffAccounts(
@@ -69,13 +69,6 @@ export async function seedStaffAccounts(
     );
     const [{ id: staffId }] = oneId.parse(staff);
 
-    const [pinRows] = await pool.query<RowDataPacket[]>(
-      'SELECT COUNT(*) AS n FROM staff_pins WHERE staff_id = ?',
-      [staffId],
-    );
-    const [{ n: pinCount }] = oneCount.parse(pinRows);
-    if (pinCount === 0) {
-      await pins.setPin(staffId, account.pin);
-    }
+    await pins.setPin(staffId, account.pin);
   }
 }

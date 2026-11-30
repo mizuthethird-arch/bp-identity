@@ -135,15 +135,34 @@ describe('seedStaffAccounts', () => {
     }
   });
 
-  it('running it again creates nothing and keeps the existing password and PIN', async () => {
+  it('running it again creates nothing and keeps the existing password', async () => {
     const before = await staffRowsFor(TEST_EMAILS);
     await seedStaffAccounts(pool, venueId, TEST_ACCOUNTS);
     const after = await staffRowsFor(TEST_EMAILS);
 
     expect(after).toHaveLength(before.length);
-    expect(after.map((row) => [row.email, row.staff_id, row.password_hash, row.pin_hash])).toEqual(
-      before.map((row) => [row.email, row.staff_id, row.password_hash, row.pin_hash]),
+    expect(after.map((row) => [row.email, row.staff_id, row.password_hash])).toEqual(
+      before.map((row) => [row.email, row.staff_id, row.password_hash]),
     );
+  });
+
+  it('running it again restores a PIN that was changed and clears its lock', async () => {
+    const [floor] = await staffRowsFor(['seed-floor@example.com']);
+    const staffId = floor?.staff_id ?? '';
+    await pool.execute(
+      'UPDATE staff_pins SET pin_hash = ?, failed_count = 5, locked_until = ? WHERE staff_id = ?',
+      [await argon2.hash('9999'), new Date(Date.now() + 3_600_000), staffId],
+    );
+
+    await seedStaffAccounts(pool, venueId, TEST_ACCOUNTS);
+
+    const [after] = await staffRowsFor(['seed-floor@example.com']);
+    expect(await argon2.verify(after?.pin_hash?.toString('utf8') ?? '', '2468')).toBe(true);
+    const [lock] = await pool.query<RowDataPacket[]>(
+      'SELECT failed_count, locked_until FROM staff_pins WHERE staff_id = ?',
+      [staffId],
+    );
+    expect(lock[0]).toMatchObject({ failed_count: 0, locked_until: null });
   });
 
   it('refuses an account with a PIN that is not four digits, before writing anything', async () => {
