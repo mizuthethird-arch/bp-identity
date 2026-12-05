@@ -267,14 +267,6 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           return;
         }
 
-        const access = await issueAccessToken({
-          sub: result.user.id,
-          sid: result.sessionId,
-          stf: result.staff.id,
-          vid: result.staff.venueId,
-          rol: result.staff.role,
-          amr: 'password',
-        });
         const refresh = await deps.refreshTokens.issue({
           sessionId: result.sessionId,
           ttlSeconds: deps.refreshTtlSeconds,
@@ -299,6 +291,15 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           deviceId = remembered.deviceId;
         }
 
+        const access = await issueAccessToken({
+          sub: result.user.id,
+          sid: result.sessionId,
+          stf: result.staff.id,
+          vid: result.staff.venueId,
+          rol: result.staff.role,
+          ...(deviceId === null ? {} : { dev: deviceId }),
+          amr: 'password',
+        });
         await publishSignedIn(result.staff.venueId, result.staff.id, deviceId, 'password');
         setAuthCookies(res, { access, refresh: refresh.token, csrf: randomToken(), device });
         res
