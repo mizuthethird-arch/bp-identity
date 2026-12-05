@@ -1,3 +1,4 @@
+import { findStaffName } from './auth/repositories/staff.repository.js';
 import { createService, pingDb, type DbPool } from '@barpraza/service-kit';
 import cors from 'cors';
 import type { Express } from 'express';
@@ -235,6 +236,7 @@ export function createApp({
           refreshTokens: createRefreshTokenService({ pool }),
           permissionsForRole: (roleKey: string) => permissionCache.get(roleKey),
           staffSigning: signing,
+          staffName: (staffId: string) => findStaffName(pool, staffId),
           customerSigning,
           cookies: cookieOptions,
           accessTtlSeconds: env.STAFF_ACCESS_TTL_SECONDS,

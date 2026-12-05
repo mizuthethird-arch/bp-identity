@@ -64,6 +64,15 @@ export async function findStaffById(pool: DbPool, staffId: string): Promise<Staf
   return row ? toStaffRecord(row) : null;
 }
 
+/** The display name of a staff member, or an empty string when there is none. */
+export async function findStaffName(pool: DbPool, staffId: string): Promise<string> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    'SELECT display_name FROM staff_members WHERE id = ?',
+    [staffId],
+  );
+  return String(rows[0]?.['display_name'] ?? '');
+}
+
 export async function markStaffAccess(
   db: Db,
   staffId: string,

@@ -1,3 +1,4 @@
+import { staffAccessClaims } from '../auth/access-claims.js';
 import { randomBytes } from 'node:crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import type { GoogleSignInResult, GoogleSignInService } from '../auth/google-sign-in.service.js';
@@ -33,6 +34,7 @@ export interface GoogleAuthRouterDeps {
   refreshTokens: RefreshTokenService;
   permissionsForRole: (roleKey: string) => Promise<ReadonlyArray<string>>;
   staffSigning: StaffTokenConfig;
+  staffName: (staffId: string) => Promise<string>;
   customerSigning: StaffTokenConfig;
   cookies: CookieConfig;
   accessTtlSeconds: number;
@@ -114,7 +116,7 @@ export function createGoogleAuthRouter(deps: GoogleAuthRouterDeps): Router {
     res: Response,
     result: Extract<GoogleSignInResult, { outcome: 'staff' }>,
   ): Promise<void> {
-    const access = await signStaffAccessToken(
+    const claims = await staffAccessClaims(
       {
         sub: result.user.id,
         sid: result.sessionId,
@@ -123,9 +125,9 @@ export function createGoogleAuthRouter(deps: GoogleAuthRouterDeps): Router {
         rol: result.staff.role,
         amr: 'google',
       },
-      deps.staffSigning,
-      deps.accessTtlSeconds,
+      deps,
     );
+    const access = await signStaffAccessToken(claims, deps.staffSigning, deps.accessTtlSeconds);
     const refresh = await deps.refreshTokens.issue({
       sessionId: result.sessionId,
       ttlSeconds: deps.refreshTtlSeconds,

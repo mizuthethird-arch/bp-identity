@@ -77,6 +77,7 @@ async function appWith(service: GoogleSignInService | null): Promise<Express> {
     } as unknown as RefreshTokenService,
     permissionsForRole: () => Promise.resolve(['shifts.read']),
     staffSigning,
+    staffName: () => Promise.resolve('Staff'),
     customerSigning: { ...staffSigning, audience: 'customer' },
     cookies: { prefix: '', secure: false },
     accessTtlSeconds: 900,
@@ -200,6 +201,10 @@ describe('POST /api/v1/auth/google, router outcomes', () => {
       sid: 'session-2',
       stf: 'staff-2',
       amr: 'google',
+      venue_id: 'venue-2',
+      role: 'owner',
+      permissions: ['shifts.read'],
+      name: 'Staff',
     });
   });
 
