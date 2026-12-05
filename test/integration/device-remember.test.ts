@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
+import { decodeJwt } from 'jose';
 import { createHash } from 'node:crypto';
 import { Writable } from 'node:stream';
 import type { RowDataPacket } from 'mysql2';
@@ -255,5 +256,27 @@ describe('GET /api/v1/staff/auth/device', () => {
     const res = await request(makeApp()).get(DEVICE).set('Cookie', `${DEVICE_COOKIE}=${token}`);
     expect(res.status).toBe(401);
     expect(errorCode(res.body)).toBe('device_revoked');
+  });
+});
+
+describe('the access token of a remembered sign-in', () => {
+  it('names the device, so revoking it can close what the token opened', async () => {
+    const { lines, res } = await loginRemembered();
+    expect(res.status).toBe(200);
+    const access = cookieValue(lines, 'bp_s_at') ?? '';
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT device_id FROM sessions WHERE id = ?',
+      [decodeJwt(access)['sid']],
+    );
+    expect(decodeJwt(access)['dev']).toBe(rows[0]?.['device_id']);
+    expect(typeof decodeJwt(access)['dev']).toBe('string');
+  });
+
+  it('names no device when the sign-in is not remembered', async () => {
+    const res = await request(makeApp())
+      .post(LOGIN)
+      .use(loginCsrf())
+      .send({ email: EMAIL, password: PASSWORD });
+    expect(decodeJwt(cookieValue(setCookies(res), 'bp_s_at') ?? '')['dev']).toBeUndefined();
   });
 });
