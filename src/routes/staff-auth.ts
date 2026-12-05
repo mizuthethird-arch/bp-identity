@@ -1,3 +1,5 @@
+import { staffAccessClaims } from '../auth/access-claims.js';
+import { findStaffName } from '../auth/repositories/staff.repository.js';
 import { randomBytes } from 'node:crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import type { AuditLogger } from '../audit/audit-logger.js';
@@ -187,8 +189,12 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
     };
   }
 
-  function issueAccessToken(claims: StaffAccessClaims): Promise<string> {
-    return signStaffAccessToken(claims, verifyConfig(deps), deps.accessTtlSeconds);
+  async function issueAccessToken(claims: StaffAccessClaims): Promise<string> {
+    const full = await staffAccessClaims(claims, {
+      permissionsForRole: deps.permissionsForRole,
+      staffName: (staffId) => findStaffName(deps.pool, staffId),
+    });
+    return signStaffAccessToken(full, verifyConfig(deps), deps.accessTtlSeconds);
   }
 
   /** Maps a failed PIN unlock to its status and body. Attempt counts sit at the top level. */

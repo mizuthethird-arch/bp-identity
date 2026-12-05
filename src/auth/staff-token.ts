@@ -38,6 +38,11 @@ export interface StaffAccessClaims {
   /** device id, optional */
   dev?: string;
   amr: 'password' | 'google' | 'pin' | 'magic_link';
+  /** Read by other services. See staffAccessClaims(). */
+  venue_id?: string;
+  role?: string;
+  permissions?: string[];
+  name?: string;
 }
 
 function findKey(keys: ReadonlyArray<SigningKey>, kid: string): SigningKey | undefined {
