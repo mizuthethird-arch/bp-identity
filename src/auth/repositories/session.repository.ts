@@ -1,6 +1,7 @@
-import type { ResultSetHeader, RowDataPacket } from 'mysql2';
+import type { RowDataPacket } from 'mysql2';
 import type { Db } from '../../db/transaction.js';
 import type { DbPool } from '../../db/pool.js';
+import { endSessions } from './end-sessions.js';
 
 export type SessionSurface = 'panel' | 'customer';
 export type SessionAuthMethod = 'password' | 'pin' | 'google' | 'magic_link';
@@ -123,14 +124,7 @@ export async function touchSession(
 }
 
 export async function revokeSession(pool: DbPool, id: string, at: Date): Promise<boolean> {
-  const [result] = await pool.execute<ResultSetHeader>(
-    `UPDATE sessions
-        SET revoked_at = ?
-      WHERE id = ? AND revoked_at IS NULL`,
-    [at, id],
-  );
-
-  return result.affectedRows === 1;
+  return (await endSessions(pool, 'id', id, at)) === 1;
 }
 
 /** Revokes every live refresh token of the sessions opened on the given device. */
@@ -149,27 +143,13 @@ export async function revokeRefreshTokensOfDevice(
 }
 
 /** Ends every live session that was opened on the given device. Returns how many ended. */
-export async function revokeSessionsByDevice(db: Db, deviceId: string, at: Date): Promise<number> {
-  const [result] = await db.execute<ResultSetHeader>(
-    `UPDATE sessions
-        SET revoked_at = ?
-      WHERE device_id = ? AND revoked_at IS NULL`,
-    [at, deviceId],
-  );
-
-  return result.affectedRows;
+export function revokeSessionsByDevice(db: Db, deviceId: string, at: Date): Promise<number> {
+  return endSessions(db, 'device_id', deviceId, at);
 }
 
 /** Ends every live session of one person, on any device. Returns how many ended. */
-export async function revokeSessionsByUser(db: Db, userId: string, at: Date): Promise<number> {
-  const [result] = await db.execute<ResultSetHeader>(
-    `UPDATE sessions
-        SET revoked_at = ?
-      WHERE user_id = ? AND revoked_at IS NULL`,
-    [at, userId],
-  );
-
-  return result.affectedRows;
+export function revokeSessionsByUser(db: Db, userId: string, at: Date): Promise<number> {
+  return endSessions(db, 'user_id', userId, at);
 }
 
 export interface CustomerSessionRecord {

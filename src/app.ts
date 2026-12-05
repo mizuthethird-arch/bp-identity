@@ -1,5 +1,6 @@
+import { useSessionDenylist } from './auth/repositories/end-sessions.js';
 import { findStaffName } from './auth/repositories/staff.repository.js';
-import { createService, pingDb, type DbPool } from '@barpraza/service-kit';
+import { createService, pingDb, type DbPool, type SessionDenylist } from '@barpraza/service-kit';
 import cors from 'cors';
 import type { Express } from 'express';
 import type { AppLogger } from './logger.js';
@@ -54,6 +55,8 @@ export interface AppDeps {
   rateLimitStore?: RateLimitStore;
   /** Clients allowed to ask for service tokens. Defaults to none. */
   serviceClients?: ServiceClient[];
+  /** Where ended sessions are announced to the other services. */
+  denylist?: Pick<SessionDenylist, 'add'>;
 }
 
 /** Builds the identity service: staff sign-in, sessions, devices, PINs, password reset, JWKS and service tokens. */
@@ -64,7 +67,9 @@ export function createApp({
   mailer,
   rateLimitStore,
   serviceClients = [],
+  denylist,
 }: AppDeps): Express {
+  useSessionDenylist(denylist);
   const cookieOptions = { prefix: env.COOKIE_NAME_PREFIX, secure: env.COOKIE_SECURE };
   const csrfOrigins =
     env.CSRF_ALLOWED_ORIGINS.length > 0 ? env.CSRF_ALLOWED_ORIGINS : env.CORS_ORIGINS;

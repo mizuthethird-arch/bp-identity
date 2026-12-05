@@ -185,8 +185,8 @@ importers:
         specifier: 0.5.0
         version: 0.5.0
       '@barpraza/service-kit':
-        specifier: 0.10.0
-        version: 0.10.0(@types/node@26.6.6)
+        specifier: 0.11.0
+        version: 0.11.0(@types/node@26.6.6)
       argon2:
         specifier: 0.45.2
         version: 0.45.2
@@ -292,8 +292,15 @@ packages:
   '@barpraza/contracts@0.5.0':
     resolution: {integrity: sha512-D1XAiY4Id9nCxUSptbe54sAAaqamlTBwP2P9zM8d9+yS5eyv1pGSoh+KKMo/Qj7BHyLCaxtM7ILdRaLcMSSxUg==}
 
+  '@barpraza/contracts@0.7.0':
+    resolution: {integrity: sha512-0eJ+aDDUxqzYU2ZiZrKWK/bipdRLhr5uPFhhJ887P4pu6M3YPlaHM80lRoA2VuHwXzW8DoNBf0DXPRzEV663kQ==}
+
   '@barpraza/service-kit@0.10.0':
     resolution: {integrity: sha512-KKkUi2SU+L36O/8StbDiJIvTacw17CA3DfzRaAhV5qDCc96UMYiPezYUjuDtGqjce2O1s0qCtfTil41KwEGJog==}
+    hasBin: true
+
+  '@barpraza/service-kit@0.11.0':
+    resolution: {integrity: sha512-n335yFVQiy6s6de73BjM8Z7naDkstk5GumEI0GSRyIm9SVo8o4VcAnrZXySgfdWDIe7Xp7Bw3B7YbZg+8mKXsQ==}
     hasBin: true
 
   '@barpraza/testing@0.5.0':
@@ -2552,9 +2559,41 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
+  '@barpraza/contracts@0.7.0':
+    dependencies:
+      zod: 4.6.7
+
   '@barpraza/service-kit@0.10.0(@types/node@26.6.6)':
     dependencies:
       '@barpraza/contracts': 0.5.0
+      '@opentelemetry/api': 1.10.0
+      '@opentelemetry/exporter-logs-otlp-http': 0.301.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/exporter-metrics-otlp-http': 0.301.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/exporter-trace-otlp-http': 0.301.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/instrumentation': 0.301.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/instrumentation-express': 0.73.0(@opentelemetry/api@1.10.0)
+      '@opentelemetry/instrumentation-http': 0.301.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/instrumentation-mysql2': 0.71.0(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-logs': 3.1.1(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-metrics': 3.1.1(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-node': 0.301.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-trace-base': 2.12.0(@opentelemetry/api@1.10.0)
+      amqplib: 2.4.1
+      express: 5.3.0
+      helmet: 8.3.0
+      ioredis: 6.0.0
+      jose: 6.2.18
+      mysql2: 3.24.6(@types/node@26.6.6)
+      pino: 10.4.0
+      pino-http: 11.0.0
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@types/node'
+      - supports-color
+
+  '@barpraza/service-kit@0.11.0(@types/node@26.6.6)':
+    dependencies:
+      '@barpraza/contracts': 0.7.0
       '@opentelemetry/api': 1.10.0
       '@opentelemetry/exporter-logs-otlp-http': 0.301.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/exporter-metrics-otlp-http': 0.301.2(@opentelemetry/api@1.10.0)
