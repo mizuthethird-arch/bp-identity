@@ -1,4 +1,4 @@
-import type { ResultSetHeader, RowDataPacket } from 'mysql2';
+import type { RowDataPacket } from 'mysql2';
 import { describe, expect, it, vi } from 'vitest';
 import type { DbPool } from '../../../src/db/pool.js';
 import {
@@ -171,26 +171,25 @@ describe('touchSession', () => {
 });
 
 describe('revokeSession', () => {
-  it('returns true when exactly one row is affected', async () => {
-    const header = { affectedRows: 1 } as unknown as ResultSetHeader;
-    const execute = vi.fn().mockResolvedValue([header, []]);
+  it('ends the live session and answers true', async () => {
+    const execute = vi.fn().mockResolvedValue([[{ id: baseSession.id }], []]);
     const at = new Date('2026-01-01T02:00:00.000Z');
 
     await expect(revokeSession(makeFakePool(execute), baseSession.id, at)).resolves.toBe(true);
 
-    const [sql, params] = execute.mock.calls[0] as [string, unknown[]];
+    const [sql, params] = execute.mock.calls[1] as [string, unknown[]];
     expect(sql).toContain('SET revoked_at = ?');
     expect(sql).toContain('revoked_at IS NULL');
     expect(params).toEqual([at, baseSession.id]);
   });
 
-  it('returns false when no row is affected', async () => {
-    const header = { affectedRows: 0 } as unknown as ResultSetHeader;
-    const execute = vi.fn().mockResolvedValue([header, []]);
+  it('answers false and changes nothing when there is no live session', async () => {
+    const execute = vi.fn().mockResolvedValue([[], []]);
 
     await expect(revokeSession(makeFakePool(execute), baseSession.id, new Date())).resolves.toBe(
       false,
     );
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -235,19 +234,19 @@ describe('revokeSessionsByUser', () => {
   const at = new Date('2026-01-01T04:00:00.000Z');
 
   it('revokes only live sessions of the person and returns how many ended', async () => {
-    const execute = vi.fn().mockResolvedValue([{ affectedRows: 3 } as ResultSetHeader, []]);
+    const execute = vi.fn().mockResolvedValue([[{ id: 'a' }, { id: 'b' }, { id: 'c' }], []]);
 
     await expect(revokeSessionsByUser(makeFakePool(execute), baseSession.userId, at)).resolves.toBe(
       3,
     );
 
-    const [sql, params] = execute.mock.calls[0] as [string, unknown[]];
+    const [sql, params] = execute.mock.calls[1] as [string, unknown[]];
     expect(sql).toContain('WHERE user_id = ? AND revoked_at IS NULL');
     expect(params).toEqual([at, baseSession.userId]);
   });
 
   it('returns 0 when the person has no live session', async () => {
-    const execute = vi.fn().mockResolvedValue([{ affectedRows: 0 } as ResultSetHeader, []]);
+    const execute = vi.fn().mockResolvedValue([[], []]);
 
     await expect(revokeSessionsByUser(makeFakePool(execute), baseSession.userId, at)).resolves.toBe(
       0,

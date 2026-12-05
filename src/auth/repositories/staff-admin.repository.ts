@@ -1,3 +1,4 @@
+import { endSessions } from './end-sessions.js';
 import type { RowDataPacket } from 'mysql2';
 import type { DbPool } from '../../db/pool.js';
 import type { Db } from '../../db/transaction.js';
@@ -134,10 +135,7 @@ export async function softDeleteStaffMember(db: Db, staffId: string, at: Date): 
 
 /** Ends every live panel session of one staff member. */
 export async function revokeSessionsOfStaff(db: Db, staffId: string, at: Date): Promise<void> {
-  await db.execute(`UPDATE sessions SET revoked_at = ? WHERE staff_id = ? AND revoked_at IS NULL`, [
-    at,
-    staffId,
-  ]);
+  await endSessions(db, 'staff_id', staffId, at);
 }
 
 /** Revokes every live refresh token of the sessions of one staff member. */

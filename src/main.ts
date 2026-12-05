@@ -1,4 +1,9 @@
-import { createBroker, createPool, createRelay } from '@barpraza/service-kit';
+import {
+  createBroker,
+  createPool,
+  createRelay,
+  createSessionDenylist,
+} from '@barpraza/service-kit';
 import { parseEnv } from './config/env.js';
 import { createLogger } from './logger.js';
 import { createApp } from './app.js';
@@ -13,10 +18,16 @@ const serviceClients = loadServiceClients(
   env.SERVICE_CLIENT_SCOPES,
   env.SERVICE_CLIENT_SECRETS_DIR,
 );
-const rateLimitStore = env.VALKEY_URL
-  ? createValkeyStore(new Redis(env.VALKEY_URL))
-  : createMemoryStore();
-const app = createApp({ env, logger, pool, serviceClients, rateLimitStore });
+const valkey = env.VALKEY_URL ? new Redis(env.VALKEY_URL) : undefined;
+const rateLimitStore = valkey ? createValkeyStore(valkey) : createMemoryStore();
+const app = createApp({
+  env,
+  logger,
+  pool,
+  serviceClients,
+  rateLimitStore,
+  ...(valkey ? { denylist: createSessionDenylist(valkey) } : {}),
+});
 const broker = env.RABBITMQ_URL ? createBroker(env.RABBITMQ_URL) : undefined;
 const relay = broker
   ? createRelay({

@@ -1,3 +1,4 @@
+import { endSessions } from './end-sessions.js';
 import type { RowDataPacket } from 'mysql2';
 import type { Db } from '../../db/transaction.js';
 
@@ -93,10 +94,7 @@ export async function setPasswordHash(
 
 /** Ends every staff session the user has. Their access tokens fail the per-request check. */
 export async function revokeUserSessions(db: Db, userId: string, at: Date): Promise<void> {
-  await db.execute('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', [
-    at,
-    userId,
-  ]);
+  await endSessions(db, 'user_id', userId, at);
 }
 
 /** Revokes every refresh token of the user's sessions, so no session can be renewed. */
