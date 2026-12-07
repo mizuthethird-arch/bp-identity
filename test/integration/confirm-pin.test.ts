@@ -41,7 +41,10 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await pool.query('UPDATE staff_pins SET failed_count = 0, locked_until = NULL WHERE staff_id = ?', [ownerStaffId]);
+  await pool.query(
+    'UPDATE staff_pins SET failed_count = 0, locked_until = NULL WHERE staff_id = ?',
+    [ownerStaffId],
+  );
 });
 
 afterAll(async () => {
