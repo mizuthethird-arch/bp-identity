@@ -68,6 +68,16 @@ async function signedInCookies(): Promise<string> {
   return `bp_s_at=${cookieValue(lines, 'bp_s_at')}; bp_csrf=${cookieValue(lines, 'bp_csrf')}`;
 }
 
+interface ErrorBody {
+  code?: string;
+  attempts_left?: number;
+  locked_until?: string;
+}
+
+function errorOf(res: request.Response): ErrorBody {
+  return (res.body as { error: ErrorBody }).error;
+}
+
 async function confirm(pin: string | undefined, cookies: string): Promise<request.Response> {
   const csrf = /bp_csrf=([^;]+)/.exec(cookies)?.[1] ?? '';
   return request(makeApp())
@@ -89,8 +99,8 @@ describe('POST /api/v1/staff/auth/confirm-pin', () => {
     const cookies = await signedInCookies();
     const res = await confirm('0000', cookies);
     expect(res.status).toBe(401);
-    expect(res.body.error.code).toBe('wrong_pin');
-    expect(res.body.error.attempts_left).toBe(4);
+    expect(errorOf(res).code).toBe('wrong_pin');
+    expect(errorOf(res).attempts_left).toBe(4);
   });
 
   it('answers 423 locked after too many wrong PINs, even with the right one', async () => {
@@ -98,8 +108,8 @@ describe('POST /api/v1/staff/auth/confirm-pin', () => {
     for (let i = 0; i < 5; i += 1) await confirm('0000', cookies);
     const res = await confirm(OWNER_PIN, cookies);
     expect(res.status).toBe(423);
-    expect(res.body.error.code).toBe('locked');
-    expect(res.body.error.locked_until).toEqual(expect.any(String));
+    expect(errorOf(res).code).toBe('locked');
+    expect(errorOf(res).locked_until).toEqual(expect.any(String));
   });
 
   it('answers 400 when the PIN is missing or malformed', async () => {
