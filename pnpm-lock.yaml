@@ -290,7 +290,7 @@ packages:
     resolution: {integrity: sha512-wMue2Sy4GAVTk6Ic4tJVcnfdau+gx2EnG7S+uAEe+TWJFqE4YoWN4/H8MSLj4eYJKxGg26lZwboEniNiNwZQ6Q==}
 
   '@barpraza/contracts@0.19.0':
-    resolution: {integrity: sha512-DYi/FXNDLSVT41EWWVd75y4jH+sGd5K7PH/nznzvc4alkwLVTLagMcq0uuf++V42nb6EyQRbySw6VwxbmGyICw==}
+    resolution: {integrity: sha512-+ZVmmYQxYHGUQORysf9Z6ue8PWo3mTBTX0t7RNTymWn8zSlQV3WuDKoL4FFnu/njqENxEh8SMhyKdzhqdKqb5g==}
 
   '@barpraza/contracts@0.5.0':
     resolution: {integrity: sha512-D1XAiY4Id9nCxUSptbe54sAAaqamlTBwP2P9zM8d9+yS5eyv1pGSoh+KKMo/Qj7BHyLCaxtM7ILdRaLcMSSxUg==}
