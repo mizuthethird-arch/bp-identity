@@ -19,7 +19,7 @@
     "migrate": "bp-migrate"
   },
   "dependencies": {
-    "@barpraza/contracts": "0.5.0",
+    "@barpraza/contracts": "0.19.0",
     "@barpraza/service-kit": "0.11.0",
     "argon2": "0.45.2",
     "cors": "2.8.5",
