@@ -964,6 +964,53 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
 
   // ── POST /api/v1/staff ─────────────────────────────────────────────────────
   // "Añadir persona": creates an inactive staff member and emails a 48 h link.
+  /** Checks the PIN of the signed-in person before a sensitive change. Needs settings.manage. */
+  router.post(
+    '/api/v1/staff/auth/confirm-pin',
+    csrf,
+    deps.limits.pin,
+    requireStaff(staffAuthDeps, 'settings.manage'),
+    requestContext(),
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        res.setHeader('Cache-Control', 'no-store');
+        const parsed = pinRequestSchema.safeParse(req.body);
+        if (!parsed.success) {
+          res
+            .status(400)
+            .json({ error: { code: 'validation_error', message: PIN_VALIDATION_MESSAGE } });
+          return;
+        }
+
+        const current = (req as AuthenticatedRequest).staff;
+        const verdict = await deps.pins.verify(current.staffId, parsed.data.pin);
+        if (verdict.ok) {
+          res.status(204).end();
+          return;
+        }
+        if (verdict.reason === 'locked') {
+          res.status(423).json({
+            error: {
+              code: 'locked',
+              message: 'PIN temporarily locked',
+              locked_until: verdict.lockedUntil.toISOString(),
+            },
+          });
+          return;
+        }
+        const attemptsLeft = verdict.reason === 'wrong_pin' ? verdict.attemptsLeft : undefined;
+        res.status(401).json({
+          error: {
+            ...WRONG_PIN.error,
+            ...(attemptsLeft === undefined ? {} : { attempts_left: attemptsLeft }),
+          },
+        });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
   router.post(
     '/api/v1/staff',
     csrf,
