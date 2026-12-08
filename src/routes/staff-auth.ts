@@ -29,6 +29,7 @@ import {
   type CookieSpec,
 } from '../auth/cookies.js';
 import {
+  signPinConfirmation,
   signStaffAccessToken,
   verifyStaffAccessToken,
   type SigningKey,
@@ -985,6 +986,11 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         const current = (req as AuthenticatedRequest).staff;
         const verdict = await deps.pins.verify(current.staffId, parsed.data.pin);
         if (verdict.ok) {
+          const proof = await signPinConfirmation(
+            { stf: current.staffId, sid: current.sessionId },
+            verifyConfig(deps),
+          );
+          res.setHeader('X-Pin-Confirmation', proof);
           res.status(204).end();
           return;
         }
