@@ -122,6 +122,22 @@ export function signCustomerAccessToken(
   return signClaims({ ...claims }, config, ttlSeconds, now);
 }
 
+const PIN_CONFIRMATION_SECONDS = 120;
+
+/** Signs the proof that this staff member just typed their PIN. Other services require it on sensitive changes. */
+export function signPinConfirmation(
+  claims: { stf: string; sid: string },
+  config: StaffTokenConfig,
+  now: Date = new Date(),
+): Promise<string> {
+  return signClaims(
+    { ...claims },
+    { ...config, audience: 'pin-confirmation' },
+    PIN_CONFIRMATION_SECONDS,
+    now,
+  );
+}
+
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }

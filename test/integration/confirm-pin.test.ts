@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
+import { decodeJwt } from 'jose';
 import { Writable } from 'node:stream';
 import type { RowDataPacket } from 'mysql2';
 import { createApp } from '../../src/app.js';
@@ -96,6 +97,9 @@ describe('POST /api/v1/staff/auth/confirm-pin', () => {
     const cookies = await signedInCookies();
     const res = await confirm(OWNER_PIN, cookies);
     expect(res.status).toBe(204);
+    const proof = decodeJwt(String(res.headers['x-pin-confirmation']));
+    expect(proof).toMatchObject({ aud: 'pin-confirmation', stf: ownerStaffId });
+    expect(Number(proof.exp) - Number(proof.iat)).toBe(120);
   });
 
   it('answers 401 wrong_pin with the attempts left for a wrong PIN', async () => {
@@ -104,6 +108,7 @@ describe('POST /api/v1/staff/auth/confirm-pin', () => {
     expect(res.status).toBe(401);
     expect(errorOf(res).code).toBe('wrong_pin');
     expect(errorOf(res).attempts_left).toBe(4);
+    expect(res.headers['x-pin-confirmation']).toBeUndefined();
   });
 
   it('answers 423 locked after too many wrong PINs, even with the right one', async () => {
