@@ -11,6 +11,7 @@ export const ERROR_CODES = [
   'device_not_remembered',
   'device_revoked',
   'forbidden',
+  'pin_required',
   'internal',
   'invalid_code',
   'invalid_credentials',

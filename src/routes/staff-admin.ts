@@ -26,6 +26,7 @@ import {
   type StaffAuthDeps,
   type StaffPrincipal,
 } from '../middleware/require-staff.js';
+import { requirePin } from '../middleware/require-pin.js';
 import type { StaffSigningConfig } from './staff-auth.js';
 
 export interface StaffAdminRouterDeps {
@@ -293,6 +294,7 @@ export function createStaffAdminRouter(deps: StaffAdminRouterDeps): Router {
     csrf,
     requestContext(),
     requireStaffManager,
+    requirePin(deps.signing),
     deps.adminLimits.edit,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {

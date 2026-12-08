@@ -39,6 +39,7 @@ import {
   type StaffAuthDeps,
   type StaffPrincipal,
 } from '../middleware/require-staff.js';
+import { requirePin } from '../middleware/require-pin.js';
 
 export interface DevicesRouterDeps {
   cookies: CookieConfig;
@@ -186,6 +187,7 @@ export function createDevicesRouter(deps: DevicesRouterDeps): Router {
     csrf,
     requestContext(),
     requireDeviceManager,
+    requirePin(deps.signing),
     deps.adminLimits.edit,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
