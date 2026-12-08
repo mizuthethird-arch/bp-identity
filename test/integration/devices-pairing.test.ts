@@ -14,6 +14,7 @@ import type { Mailer } from '../../src/mail/mailer.js';
 import { runMigrations } from '../helpers/migrate.js';
 import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
 import { loginCsrf } from '../helpers/login-csrf.js';
+import { pinProof } from '../helpers/pin-confirmation.js';
 
 type App = ReturnType<typeof createApp>;
 type Method = 'get' | 'post' | 'delete';
@@ -22,6 +23,7 @@ type PairingKind = 'console_tablet' | 'staff_phone';
 interface Session {
   access: string;
   csrf: string;
+  proof: string;
 }
 
 interface Person {
@@ -148,7 +150,7 @@ const EXPIRY_TOLERANCE_MS = 5 * SECOND_MS;
 const FIXTURE_USERS = `SELECT id FROM users WHERE email LIKE 'devices-pairing-%@example.com'`;
 const FIXTURE_STAFF = `SELECT id FROM staff_members WHERE user_id IN (${FIXTURE_USERS})`;
 const FIXTURE_DEVICES = `SELECT id FROM devices WHERE name LIKE '${NAME_PREFIX}%'`;
-const ANONYMOUS: Session = { access: '', csrf: 'anonymous-csrf' };
+const ANONYMOUS: Session = { access: '', csrf: 'anonymous-csrf', proof: '' };
 
 let pool: DbPool;
 let ownerStaffId: string;
@@ -223,7 +225,8 @@ async function login(email: string): Promise<Session> {
     .send({ email, password: PASSWORD });
   expect(res.status).toBe(200);
   const lines = setCookies(res);
-  return { access: cookieValue(lines, 'bp_s_at'), csrf: cookieValue(lines, 'bp_csrf') };
+  const access = cookieValue(lines, 'bp_s_at');
+  return { access, csrf: cookieValue(lines, 'bp_csrf'), proof: await pinProof(env, access) };
 }
 
 function send(
@@ -235,6 +238,7 @@ function send(
   withCsrf = true,
 ): request.Test {
   const req = request(app)[method](url).set('Origin', ORIGIN);
+  req.set('X-Pin-Confirmation', session.proof);
   const cookies: string[] = [];
   if (session.access !== '') cookies.push(`bp_s_at=${session.access}`);
   if (withCsrf) {

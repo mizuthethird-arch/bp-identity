@@ -20,6 +20,7 @@ import {
 import { runMigrations } from '../helpers/migrate.js';
 import { seedLoginFixtures, clearLoginFixtures } from '../helpers/login-fixtures.js';
 import { loginCsrf } from '../helpers/login-csrf.js';
+import { pinProof } from '../helpers/pin-confirmation.js';
 
 // A repository call that fails makes the route answer 500 with the generic body. Each test
 // makes exactly one call fail, so the failing request changes nothing.
@@ -73,6 +74,7 @@ const INTERNAL_BODY = { error: { code: 'internal', message: 'Internal server err
 interface Session {
   access: string;
   csrf: string;
+  proof: string;
 }
 
 let pool: DbPool;
@@ -105,7 +107,8 @@ async function login(email: string): Promise<Session> {
     .send({ email, password: PASSWORD });
   expect(res.status).toBe(200);
   const lines = setCookies(res);
-  return { access: cookieValue(lines, 'bp_s_at'), csrf: cookieValue(lines, 'bp_csrf') };
+  const access = cookieValue(lines, 'bp_s_at');
+  return { access, csrf: cookieValue(lines, 'bp_csrf'), proof: await pinProof(env, access) };
 }
 
 function send(
@@ -116,6 +119,7 @@ function send(
 ): request.Test {
   const req = request(makeApp())[method](url).set('Origin', ORIGIN);
   req.set('X-CSRF-Token', session.csrf);
+  req.set('X-Pin-Confirmation', session.proof);
   req.set('Cookie', `bp_s_at=${session.access}; bp_csrf=${session.csrf}`);
   return body === undefined ? req : req.send(body);
 }

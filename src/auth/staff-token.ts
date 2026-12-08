@@ -138,6 +138,17 @@ export function signPinConfirmation(
   );
 }
 
+/** True when the token proves that this staff member typed their PIN in the last two minutes. */
+export async function isPinConfirmedBy(
+  token: string,
+  staffId: string,
+  config: StaffTokenConfig,
+  now: Date = new Date(),
+): Promise<boolean> {
+  const claims = await verifyClaims(token, { ...config, audience: 'pin-confirmation' }, now);
+  return claims?.['stf'] === staffId;
+}
+
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }

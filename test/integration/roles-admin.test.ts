@@ -17,6 +17,7 @@ import { OWNER_LOCKED_PERMISSIONS } from '../../src/auth/permissions.js';
 import { runMigrations } from '../helpers/migrate.js';
 import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
 import { loginCsrf } from '../helpers/login-csrf.js';
+import { pinProof } from '../helpers/pin-confirmation.js';
 
 type App = ReturnType<typeof createApp>;
 type Method = 'get' | 'put';
@@ -24,6 +25,7 @@ type Method = 'get' | 'put';
 interface Session {
   access: string;
   csrf: string;
+  proof: string;
 }
 
 interface RoleView {
@@ -98,7 +100,7 @@ const FLOOR_PERMISSIONS = [
   'shifts.manage',
   'timeclock.self',
 ];
-const ANONYMOUS: Session = { access: '', csrf: 'anonymous-csrf' };
+const ANONYMOUS: Session = { access: '', csrf: 'anonymous-csrf', proof: '' };
 const CATALOG_KEYS = PERMISSION_CATALOG.map((p) => p.key).sort();
 
 let pool: DbPool;
@@ -142,7 +144,8 @@ async function login(email: string): Promise<Session> {
     .send({ email, password: PASSWORD });
   expect(res.status).toBe(200);
   const lines = setCookies(res);
-  return { access: cookieValue(lines, 'bp_s_at'), csrf: cookieValue(lines, 'bp_csrf') };
+  const access = cookieValue(lines, 'bp_s_at');
+  return { access, csrf: cookieValue(lines, 'bp_csrf'), proof: await pinProof(env, access) };
 }
 
 function send(
@@ -154,6 +157,7 @@ function send(
   withCsrf = true,
 ): request.Test {
   const req = request(app)[method](url).set('Origin', ORIGIN);
+  req.set('X-Pin-Confirmation', session.proof);
   const cookies: string[] = [];
   if (session.access !== '') cookies.push(`bp_s_at=${session.access}`);
   if (withCsrf) {

@@ -19,6 +19,7 @@ import { cookieSpec } from '../../src/auth/cookies.js';
 import { runMigrations } from '../helpers/migrate.js';
 import { seedLoginFixtures, clearLoginFixtures } from '../helpers/login-fixtures.js';
 import { loginCsrf } from '../helpers/login-csrf.js';
+import { pinProof } from '../helpers/pin-confirmation.js';
 
 // A repository call that fails makes the route answer 500 with the generic body. Each test
 // makes exactly one call fail, so nothing else in the database changes.
@@ -166,6 +167,7 @@ describe('devices routes answer 500 when a repository call fails', () => {
 
     const res = await request(makeApp())
       .delete(`/api/v1/devices/${DEVICE_ID}`)
+      .set('X-Pin-Confirmation', await pinProof(env, session.access))
       .set('Origin', ORIGIN)
       .set('X-CSRF-Token', session.csrf)
       .set('Cookie', `bp_s_at=${session.access}; bp_csrf=${session.csrf}`);

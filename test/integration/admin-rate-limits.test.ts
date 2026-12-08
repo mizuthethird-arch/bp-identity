@@ -12,12 +12,14 @@ import { createMemoryStore } from '../../src/middleware/rate-limit.js';
 import { runMigrations } from '../helpers/migrate.js';
 import { clearLoginFixtures, seedLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
 import { loginCsrf } from '../helpers/login-csrf.js';
+import { pinProof } from '../helpers/pin-confirmation.js';
 
 type App = ReturnType<typeof createApp>;
 
 interface Session {
   access: string;
   csrf: string;
+  proof: string;
 }
 
 interface Route {
@@ -156,7 +158,8 @@ async function login(app: App, email: string): Promise<Session> {
   const lines = Array.isArray(raw) ? (raw as string[]) : [String(raw)];
   const valueOf = (name: string): string =>
     (lines.find((l) => l.startsWith(`${name}=`)) ?? '').split(';')[0]?.slice(name.length + 1) ?? '';
-  return { access: valueOf('bp_s_at'), csrf: valueOf('bp_csrf') };
+  const access = valueOf('bp_s_at');
+  return { access, csrf: valueOf('bp_csrf'), proof: await pinProof(env, access) };
 }
 
 function send(app: App, route: Route, session: Session): request.Test {
@@ -164,6 +167,7 @@ function send(app: App, route: Route, session: Session): request.Test {
   return call
     .set('Origin', ORIGIN)
     .set('X-CSRF-Token', session.csrf)
+    .set('X-Pin-Confirmation', session.proof)
     .set('Cookie', `bp_s_at=${session.access}; bp_csrf=${session.csrf}`)
     .send(route.body ?? {});
 }
