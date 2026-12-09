@@ -109,6 +109,11 @@ function unlock(deviceToken: string | null, pin: unknown, withCsrf = true): requ
   return req;
 }
 
+function accessClaims(token: string): Record<string, unknown> {
+  const payload = Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8');
+  return JSON.parse(payload) as Record<string, unknown>;
+}
+
 function device(token: string): request.Test {
   return request(makeApp()).get(DEVICE).set('Cookie', `${DEVICE_COOKIE}=${token}`);
 }
@@ -144,6 +149,24 @@ describe('POST /api/v1/staff/auth/pin', () => {
       [staffId],
     );
     expect(sessions[0]?.auth_method).toBe('pin');
+  });
+
+  it('signs the device name in the access token, so ordering keeps it on each change', async () => {
+    const token = await rememberDevice();
+    await setDeviceRow(token, 'name = ?', ['Barra 1']);
+    const res = await unlock(token, PIN);
+    const access = cookieValue(setCookies(res), 'bp_s_at') ?? '';
+    const claims = accessClaims(access);
+    expect(typeof claims['dev']).toBe('string');
+    expect(claims['device_name']).toBe('Barra 1');
+  });
+
+  it('signs no device name for a device that has none', async () => {
+    const token = await rememberDevice();
+    const res = await unlock(token, PIN);
+    const access = cookieValue(setCookies(res), 'bp_s_at') ?? '';
+    const claims = accessClaims(access);
+    expect(claims).not.toHaveProperty('device_name');
   });
 
   it('keeps the previous token valid for the grace window, then rejects it', async () => {

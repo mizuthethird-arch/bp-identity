@@ -43,6 +43,7 @@ export interface StaffAccessClaims {
   role?: string;
   permissions?: string[];
   name?: string;
+  device_name?: string;
 }
 
 function findKey(keys: ReadonlyArray<SigningKey>, kid: string): SigningKey | undefined {
