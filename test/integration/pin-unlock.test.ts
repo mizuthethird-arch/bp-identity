@@ -146,6 +146,23 @@ describe('POST /api/v1/staff/auth/pin', () => {
     expect(sessions[0]?.auth_method).toBe('pin');
   });
 
+  it('signs the device name in the access token, so ordering keeps it on each change', async () => {
+    const token = await rememberDevice();
+    await setDeviceRow(token, 'name = ?', ['Barra 1']);
+    const res = await unlock(token, PIN);
+    const access = cookieValue(setCookies(res), 'bp_s_at') ?? '';
+    const claims = JSON.parse(Buffer.from(access.split('.')[1] ?? '', 'base64url').toString('utf8'));
+    expect(claims).toMatchObject({ dev: expect.any(String), device_name: 'Barra 1' });
+  });
+
+  it('signs no device name for a device that has none', async () => {
+    const token = await rememberDevice();
+    const res = await unlock(token, PIN);
+    const access = cookieValue(setCookies(res), 'bp_s_at') ?? '';
+    const claims = JSON.parse(Buffer.from(access.split('.')[1] ?? '', 'base64url').toString('utf8'));
+    expect(claims).not.toHaveProperty('device_name');
+  });
+
   it('keeps the previous token valid for the grace window, then rejects it', async () => {
     const token = await rememberDevice();
     const res = await unlock(token, PIN);
