@@ -29,6 +29,12 @@ interface DeviceRow extends RowDataPacket {
   revoked_at: Date | null;
 }
 
+/** The name a device was given when it was paired, or null when it has none. */
+export async function findDeviceName(pool: DbPool, id: string): Promise<string | null> {
+  const [rows] = await pool.query<RowDataPacket[]>('SELECT name FROM devices WHERE id = ?', [id]);
+  return (rows[0]?.['name'] as string | null | undefined) ?? null;
+}
+
 export async function findActiveDeviceById(pool: DbPool, id: string): Promise<DeviceRecord | null> {
   const [rows] = await pool.query<DeviceRow[]>(
     `SELECT id, venue_id, kind, revoked_at

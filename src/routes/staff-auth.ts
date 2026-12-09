@@ -1,5 +1,6 @@
 import { staffAccessClaims } from '../auth/access-claims.js';
 import { findStaffName } from '../auth/repositories/staff.repository.js';
+import { findDeviceName } from '../auth/repositories/device.repository.js';
 import { randomBytes } from 'node:crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import type { AuditLogger } from '../audit/audit-logger.js';
@@ -195,6 +196,9 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
       permissionsForRole: deps.permissionsForRole,
       staffName: (staffId) => findStaffName(deps.pool, staffId),
     });
+    const deviceName =
+      claims.dev === undefined ? null : await findDeviceName(deps.pool, claims.dev);
+    if (deviceName !== null) full.device_name = deviceName;
     return signStaffAccessToken(full, verifyConfig(deps), deps.accessTtlSeconds);
   }
 
