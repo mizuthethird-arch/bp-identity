@@ -207,7 +207,7 @@ describe('a magic-link sign-in ends in the same staff session as a password sign
     expect(fromLink['sid']).not.toEqual(fromPassword['sid']);
   });
 
-  it('answers /me with the same body for both sign-ins, apart from the session id and auth method', async () => {
+  it('answers /me with the same body for both sign-ins, apart from the expiry', async () => {
     const pwd = await passwordLogin(ENCARGADO);
     const pwdAccess = cookieValue(setCookies(pwd), 'bp_s_at') ?? '';
     const pwdMe = await request(makeApp()).get(ME).set('Cookie', `bp_s_at=${pwdAccess}`);
@@ -219,15 +219,7 @@ describe('a magic-link sign-in ends in the same staff session as a password sign
 
     expect(pwdMe.status).toBe(200);
     expect(linkMe.status).toBe(200);
-    const strip = (body: Record<string, unknown>): Record<string, unknown> => {
-      const session = body['session'] as Record<string, unknown>;
-      return { ...body, expires_at: null, session: { surface: session['surface'] } };
-    };
-    expect(strip(linkMe.body as Record<string, unknown>)).toEqual(
-      strip(pwdMe.body as Record<string, unknown>),
-    );
-    expect(linkMe.body).toHaveProperty('session.auth_method', 'magic_link');
-    expect(pwdMe.body).toHaveProperty('session.auth_method', 'password');
+    expect({ ...linkMe.body, expires_at: null }).toEqual({ ...pwdMe.body, expires_at: null });
   });
 
   it('stores the magic-link session with its staff id and auth_method magic_link', async () => {
