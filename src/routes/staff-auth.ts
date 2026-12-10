@@ -335,15 +335,11 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         res.setHeader('Cache-Control', 'no-store');
         res.status(200).json(
           toMeViewDto({
-            user,
-            staff: { id: staff.id, venueId: staff.venueId },
+            staffId: staff.id,
+            displayName: user.displayName,
             roleKey: staff.roleKey,
             roleLabel: staff.roleLabel,
             permissions: principal.permissions,
-            venue,
-            deviceId: principal.deviceId,
-            sessionId: principal.sessionId,
-            authMethod: principal.amr,
             hasPin: (await findStaffPin(deps.pool, principal.staffId)) !== null,
             expiresAt: accessExpiry(req),
           }),
