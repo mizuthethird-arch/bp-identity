@@ -72,6 +72,13 @@ describe('runtime image', () => {
     const runtime = readFileSync('Dockerfile', 'utf8').split('AS runtime')[1] ?? '';
     expect(runtime).toContain('rm -rf /usr/local/lib/node_modules/npm');
   });
+
+  it('upgrades the glibc and util-linux packages that have fixed HIGH CVEs', () => {
+    const runtime = readFileSync('Dockerfile', 'utf8').split('AS runtime')[1] ?? '';
+    for (const name of ['libc6', 'libc-bin', 'util-linux', 'libmount1', 'libblkid1', 'mount']) {
+      expect(runtime).toMatch(new RegExp(`--only-upgrade[^&]*\\b${name}\\b`));
+    }
+  });
 });
 
 describe('pnpm 12 everywhere', () => {

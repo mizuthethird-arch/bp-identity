@@ -367,7 +367,7 @@ describe('me edge cases (integration)', () => {
     }
   });
 
-  it('reports the device id when the access token carries a dev claim', async () => {
+  it('keeps the device id out of the body when the access token carries a dev claim', async () => {
     const { access } = await login();
     const claims = await verifyStaffAccessToken(access, staffTokenConfig());
     if (!claims) throw new Error('login did not issue a valid access token');
@@ -381,7 +381,8 @@ describe('me edge cases (integration)', () => {
       .get(ME)
       .set('Cookie', cookieHeader({ bp_s_at: withDevice }));
     expect(res.status).toBe(200);
-    expect((res.body as { device: { id: string } }).device).toEqual({ id: 'device-1' });
+    expect(res.body).not.toHaveProperty('device');
+    expect(JSON.stringify(res.body)).not.toContain('device-1');
   });
 });
 

@@ -295,6 +295,40 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
       x-access: pub
+  /staff/auth/confirm-pin:
+    post:
+      summary: Check the PIN of the signed-in person before a sensitive change
+      description: Answers 204 when the PIN is right. Needs settings.manage. Uses the same wrong-PIN and lockout answers as switch.
+      operationId: staffConfirmPin
+      tags:
+        - staff-auth
+      security:
+        - staffAccessCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PinRequest'
+      responses:
+        '204':
+          description: The PIN is right. No body.
+          headers:
+            X-Pin-Confirmation:
+              description: Short-lived proof of the typed PIN, required on sensitive venue saves.
+              schema: { type: string }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/WrongPin'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '423':
+          $ref: '#/components/responses/Locked'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      x-access: admin:settings.manage
   /staff/auth/me:
     get:
       summary: Return the current staff session
@@ -315,7 +349,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/StaffSessionResponse'
+                $ref: '#/components/schemas/StaffMe'
         '401':
           $ref: '#/components/responses/SessionExpired'
         '403':
@@ -871,6 +905,16 @@ components:
       name: X-CSRF-Token
       description: Must equal the bp_csrf cookie value on every mutating request.
   schemas:
+    Health:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+            - unavailable
     Error:
       type: object
       required:
@@ -1098,6 +1142,41 @@ components:
           type: string
           format: date-time
           description: Access token expiry in UTC.
+    StaffMe:
+      type: object
+      description: The one body of GET /staff/auth/me, read by the panel's auth code and dashboard.
+      additionalProperties: false
+      required:
+        - staff_id
+        - display_name
+        - role
+        - role_name
+        - permissions
+        - has_pin
+        - expires_at
+      properties:
+        staff_id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+        role:
+          type: string
+          description: Role key (owner | floor | kitchen).
+        role_name:
+          type: string
+          description: Role display name.
+        permissions:
+          type: array
+          items:
+            type: string
+        has_pin:
+          type: boolean
+          description: True when this person has a PIN set.
+        expires_at:
+          type: string
+          format: date-time
+          description: Access token expiry in UTC.
     ErrorEnvelope:
       type: object
       required:
@@ -1153,6 +1232,16 @@ components:
                 locked_until:
                   type: string
                   format: date-time
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Same key and same body replays the stored response for 24 h. Same key with another body answers 422 idempotency_key_reused.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 100
   responses:
     Unauthorized:
       description: No valid session.
