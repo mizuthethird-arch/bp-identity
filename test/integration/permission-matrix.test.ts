@@ -49,7 +49,6 @@ const contract = parse(
  * not_found, so the list cannot hide a route that exists.
  */
 const NOT_BUILT = new Set([
-  'DELETE /me',
   'POST /me/mfa/totp',
   'POST /me/passkeys',
   'POST /auth/passkey',

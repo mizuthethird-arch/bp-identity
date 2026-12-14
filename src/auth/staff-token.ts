@@ -203,7 +203,8 @@ export async function verifyServiceAccessToken(
   now: Date = new Date(),
 ): Promise<{ clientId: string; scopes: string[] } | null> {
   const claims = await verifyClaims(token, config, now);
-  if (claims === null || !isNonEmptyString(claims['sub']) || typeof claims['scope'] !== 'string') return null;
+  if (claims === null || !isNonEmptyString(claims['sub']) || typeof claims['scope'] !== 'string')
+    return null;
   return { clientId: claims['sub'], scopes: claims['scope'].split(' ') };
 }
 

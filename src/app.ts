@@ -129,9 +129,7 @@ export function createApp({
           credentials: true,
         }),
       );
-      app.use(
-        createKeysRouter(keys, serviceTokens),
-      );
+      app.use(createKeysRouter(keys, serviceTokens));
       app.use(
         createCustomerInternalRouter({ pool, serviceSigning: { ...signing, audience: 'service' } }),
       );
@@ -292,7 +290,12 @@ export function createApp({
             mintToken: async () => {
               const self = serviceClients.find((client) => client.id === 'identity');
               if (self === undefined) return null;
-              const issued = await issueServiceToken(self.id, self.secret, 'customers.erase', serviceTokens);
+              const issued = await issueServiceToken(
+                self.id,
+                self.secret,
+                'customers.erase',
+                serviceTokens,
+              );
               return issued === null ? null : issued.access_token;
             },
           }),

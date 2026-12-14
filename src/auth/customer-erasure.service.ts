@@ -46,14 +46,19 @@ export function createCustomerErasureService(deps: CustomerErasureDeps): Custome
     const token = await deps.mintToken();
     if (token === null) return null;
     try {
-      const response = await fetch(`${deps.customersUrl.replace(/\/$/, '')}/internal/erasure-requests`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-        body: JSON.stringify({ user_id: userId }),
-      });
+      const response = await fetch(
+        `${deps.customersUrl.replace(/\/$/, '')}/internal/erasure-requests`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+          body: JSON.stringify({ user_id: userId }),
+        },
+      );
       if (!response.ok) return null;
       const parsed = requestBody.safeParse(await response.json());
-      return parsed.success ? { request_id: parsed.data.id, due_at: parsed.data.due_at, status: parsed.data.status } : null;
+      return parsed.success
+        ? { request_id: parsed.data.id, due_at: parsed.data.due_at, status: parsed.data.status }
+        : null;
     } catch {
       return null;
     }
@@ -62,7 +67,8 @@ export function createCustomerErasureService(deps: CustomerErasureDeps): Custome
   return {
     async erase(userId, sessionId) {
       const startedAt = await sessionStartedAt(pool, sessionId);
-      if (startedAt === null || now().getTime() - startedAt.getTime() > RECENT_MS) return { kind: 'recent_signin_required' };
+      if (startedAt === null || now().getTime() - startedAt.getTime() > RECENT_MS)
+        return { kind: 'recent_signin_required' };
       const request = await openRequest(userId);
       if (request === null) return { kind: 'unavailable' };
       await withTransaction(pool, async (tx) => {

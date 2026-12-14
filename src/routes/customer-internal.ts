@@ -8,7 +8,10 @@ import { SESSION_EXPIRED_BODY } from '../middleware/require-staff.js';
 const NOT_FOUND = { error: { code: 'not_found', message: 'Customer not found' } };
 
 /** GET /internal/customers/{id}: the profile of one account, for a service token with customers.read. */
-export function createCustomerInternalRouter(deps: { pool: DbPool; serviceSigning: StaffTokenConfig }): Router {
+export function createCustomerInternalRouter(deps: {
+  pool: DbPool;
+  serviceSigning: StaffTokenConfig;
+}): Router {
   const router = Router();
 
   router.get(
@@ -18,7 +21,8 @@ export function createCustomerInternalRouter(deps: { pool: DbPool; serviceSignin
         res.setHeader('Cache-Control', 'no-store');
         const header = req.headers.authorization ?? '';
         const token = header.startsWith('Bearer ') ? header.slice(7) : '';
-        const caller = token === '' ? null : await verifyServiceAccessToken(token, deps.serviceSigning);
+        const caller =
+          token === '' ? null : await verifyServiceAccessToken(token, deps.serviceSigning);
         if (caller === null) {
           res.status(401).json(SESSION_EXPIRED_BODY);
           return;

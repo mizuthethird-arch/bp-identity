@@ -3,7 +3,10 @@ import type { Db } from '../../db/transaction.js';
 
 /** When a live session started, or null when it is gone. */
 export async function sessionStartedAt(db: Db, sessionId: string): Promise<Date | null> {
-  const [rows] = await db.query<RowDataPacket[]>('SELECT created_at FROM sessions WHERE id = ? AND revoked_at IS NULL', [sessionId]);
+  const [rows] = await db.query<RowDataPacket[]>(
+    'SELECT created_at FROM sessions WHERE id = ? AND revoked_at IS NULL',
+    [sessionId],
+  );
   return rows[0] ? (rows[0]['created_at'] as Date) : null;
 }
 
