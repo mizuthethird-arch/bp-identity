@@ -151,6 +151,8 @@ const envSchema = z
     PANEL_URL: z.url().default('http://127.0.0.1:5283'),
     /** Base URL of the customer app. Customer mails point here. */
     CUSTOMER_URL: z.url().default('http://127.0.0.1:5284'),
+    /** Where customers answers the erasure of an account. */
+    CUSTOMERS_URL: z.url().default('http://customers:3000'),
     COOKIE_SECURE: strictBoolean,
     COOKIE_NAME_PREFIX: z.enum(['', '__Host-']).optional(),
     CSRF_ALLOWED_ORIGINS: commaList,

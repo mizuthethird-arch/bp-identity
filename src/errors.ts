@@ -5,6 +5,7 @@
 export const ERROR_CODES = [
   'already_staff',
   'email_taken',
+  'erasure_unavailable',
   'bad_request',
   'code_expired',
   'csrf',
@@ -13,6 +14,7 @@ export const ERROR_CODES = [
   'device_revoked',
   'forbidden',
   'pin_required',
+  'recent_signin_required',
   'internal',
   'invalid_code',
   'invalid_credentials',
