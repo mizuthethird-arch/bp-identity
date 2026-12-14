@@ -120,23 +120,19 @@ export function createCustomerMeRouter(deps: CustomerMeRouterDeps): Router {
         res.setHeader('Cache-Control', 'no-store');
         if (outcome.kind === 'accepted') res.status(202).json(outcome.request);
         else if (outcome.kind === 'recent_signin_required') {
-          res
-            .status(403)
-            .json({
-              error: {
-                code: 'recent_signin_required',
-                message: 'Sign in again to delete the account.',
-              },
-            });
+          res.status(403).json({
+            error: {
+              code: 'recent_signin_required',
+              message: 'Sign in again to delete the account.',
+            },
+          });
         } else
-          res
-            .status(502)
-            .json({
-              error: {
-                code: 'erasure_unavailable',
-                message: 'The erasure could not be opened. Nothing was changed.',
-              },
-            });
+          res.status(502).json({
+            error: {
+              code: 'erasure_unavailable',
+              message: 'The erasure could not be opened. Nothing was changed.',
+            },
+          });
       } catch (error) {
         next(error);
       }

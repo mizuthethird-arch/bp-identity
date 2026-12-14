@@ -252,15 +252,12 @@ describe('DELETE /api/v1/me', () => {
 
 describe('GET /internal/customers/{id}', () => {
   const asService = async (scope: string, id: string): Promise<request.Test> => {
-    const issued = await request(app())
-      .post('/internal/oauth/token')
-      .type('form')
-      .send({
-        grant_type: 'client_credentials',
-        client_id: 'customers',
-        client_secret: READ_SECRET,
-        scope,
-      });
+    const issued = await request(app()).post('/internal/oauth/token').type('form').send({
+      grant_type: 'client_credentials',
+      client_id: 'customers',
+      client_secret: READ_SECRET,
+      scope,
+    });
     return request(app())
       .get(`/internal/customers/${id}`)
       .set('Authorization', `Bearer ${bodyOf(issued).access_token}`);
@@ -281,7 +278,7 @@ describe('GET /internal/customers/{id}', () => {
   });
 
   it('answers 404 for an unknown account and for an erased one', async () => {
-    expect((await await asService('customers.read', randomUUID())).status).toBe(404);
+    expect((await asService('customers.read', randomUUID())).status).toBe(404);
     const customer = await seedCustomer();
     await erase(await signIn(customer.email));
     expect((await asService('customers.read', customer.id)).status).toBe(404);
@@ -289,15 +286,12 @@ describe('GET /internal/customers/{id}', () => {
 
   it('refuses a token without the scope, a staff cookie and a call without a token', async () => {
     const customer = await seedCustomer();
-    const wrong = await request(app())
-      .post('/internal/oauth/token')
-      .type('form')
-      .send({
-        grant_type: 'client_credentials',
-        client_id: 'identity',
-        client_secret: IDENTITY_SECRET,
-        scope: 'customers.erase',
-      });
+    const wrong = await request(app()).post('/internal/oauth/token').type('form').send({
+      grant_type: 'client_credentials',
+      client_id: 'identity',
+      client_secret: IDENTITY_SECRET,
+      scope: 'customers.erase',
+    });
     const other = await request(app())
       .get(`/internal/customers/${customer.id}`)
       .set('Authorization', `Bearer ${bodyOf(wrong).access_token}`);
