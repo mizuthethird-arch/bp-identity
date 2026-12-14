@@ -3,6 +3,7 @@ import { errorHandler } from '@barpraza/service-kit';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 import type { CustomerAccountService } from '../../src/auth/customer-account.service.js';
+import type { CustomerProfileService } from '../../src/auth/customer-profile.service.js';
 import type { DbPool } from '../../src/db/pool.js';
 import { createCustomerMeRouter } from '../../src/routes/customer-me.js';
 import type { CustomerRequest } from '../../src/middleware/require-customer.js';
@@ -34,7 +35,15 @@ function poolDouble(query: ReturnType<typeof vi.fn>): DbPool {
   return { query } as unknown as DbPool;
 }
 
-function appWith(pool: DbPool, account: CustomerAccountService): express.Express {
+function profileDouble(overrides: Partial<CustomerProfileService> = {}): CustomerProfileService {
+  return { update: vi.fn(), confirmEmail: vi.fn(), ...overrides };
+}
+
+function appWith(
+  pool: DbPool,
+  account: CustomerAccountService,
+  profile: CustomerProfileService = profileDouble(),
+): express.Express {
   const app = express();
   app.use(express.json());
   app.use(
@@ -42,7 +51,7 @@ function appWith(pool: DbPool, account: CustomerAccountService): express.Express
       pool,
       requireCustomer: passCustomer,
       account,
-      profile: { update: vi.fn(), confirmEmail: vi.fn() },
+      profile,
       cookies: { prefix: '', secure: true },
       csrfAllowedOrigins: [LOGIN_ORIGIN],
     }),
@@ -50,6 +59,33 @@ function appWith(pool: DbPool, account: CustomerAccountService): express.Express
   app.use(errorHandler);
   return app;
 }
+
+describe('customer profile routes', () => {
+  const patch = (profile: CustomerProfileService) =>
+    request(appWith(poolDouble(vi.fn()), accountDouble(), profile))
+      .patch('/api/v1/me')
+      .use(loginCsrf())
+      .send({ display_name: 'Ana' });
+
+  it('answers 401 session_expired when the account is gone', async () => {
+    const res = await patch(profileDouble({ update: vi.fn(() => Promise.resolve({ kind: 'missing' as const })) }));
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({ error: { code: 'session_expired', message: 'Session expired' } });
+  });
+
+  it('forwards a failed update to the error handler', async () => {
+    const res = await patch(profileDouble({ update: vi.fn(() => Promise.reject(new Error('database down'))) }));
+    expect(res.status).toBe(500);
+  });
+
+  it('forwards a failed confirmation to the error handler', async () => {
+    const profile = profileDouble({ confirmEmail: vi.fn(() => Promise.reject(new Error('database down'))) });
+    const res = await request(appWith(poolDouble(vi.fn()), accountDouble(), profile))
+      .post('/api/v1/me/email/confirm')
+      .send({ token: 'a'.repeat(43) });
+    expect(res.status).toBe(500);
+  });
+});
 
 describe('customer me routes', () => {
   it('answers 401 session_expired when the customer account no longer exists', async () => {

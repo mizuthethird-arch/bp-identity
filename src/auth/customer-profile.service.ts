@@ -97,8 +97,6 @@ export function createCustomerProfileService(deps: CustomerProfileDeps): Custome
         const at = now();
         const change = await findOpenEmailChange(tx, sha256(token), at);
         if (change === null) return { kind: 'invalid_token' };
-        if (await emailTakenByAnother(tx, change.newEmail, change.userId))
-          return { kind: 'email_taken' };
         if (!(await setCustomerEmail(tx, change.userId, change.newEmail)))
           return { kind: 'email_taken' };
         await markEmailChangeUsed(tx, change.id, at);
