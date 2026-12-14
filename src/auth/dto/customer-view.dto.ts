@@ -3,6 +3,7 @@ export interface CustomerProfileInput {
   id: string;
   email: string;
   displayName: string;
+  phone: string | null;
   locale: string;
 }
 
@@ -13,11 +14,12 @@ export interface CustomerSessionInput {
   current: boolean;
 }
 
-export function toCustomerProfileDto(input: CustomerProfileInput): Record<string, string> {
+export function toCustomerProfileDto(input: CustomerProfileInput): Record<string, string | null> {
   return {
     id: input.id,
     email: input.email,
     display_name: input.displayName,
+    phone: input.phone,
     locale: input.locale,
   };
 }
