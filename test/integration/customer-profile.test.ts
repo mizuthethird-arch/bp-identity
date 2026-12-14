@@ -37,7 +37,8 @@ const CONFIRM = '/api/v1/me/email/confirm';
 const ORIGIN = 'http://127.0.0.1:5283';
 
 let pool: DbPool;
-const app = (): ReturnType<typeof createApp> => createApp({ env: { ...env, CORS_ORIGINS: [ORIGIN] }, logger, pool, mailer });
+const app = (): ReturnType<typeof createApp> =>
+  createApp({ env: { ...env, CORS_ORIGINS: [ORIGIN] }, logger, pool, mailer });
 
 function cookieValue(res: { headers: Record<string, unknown> }, name: string): string {
   const raw = res.headers['set-cookie'];
@@ -64,7 +65,7 @@ async function signIn(email: string): Promise<string> {
   return `${ACCESS_COOKIE}=${cookieValue(res, ACCESS_COOKIE)}`;
 }
 
-const patch = (cookie: string, body: object) =>
+const patch = (cookie: string, body: object): request.Test =>
   request(app()).patch(ME).use(loginCsrf(cookie)).send(body);
 
 interface Body {

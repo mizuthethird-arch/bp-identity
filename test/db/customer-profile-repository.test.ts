@@ -10,11 +10,15 @@ const double = (query: ReturnType<typeof vi.fn>): DbPool => ({ query }) as unkno
 describe('customer profile repository', () => {
   it('rethrows a failure that is not a duplicate email', async () => {
     const query = vi.fn(() => Promise.reject(new Error('database down')));
-    await expect(setCustomerEmail(double(query), 'user-1', 'a@example.com')).rejects.toThrow('database down');
+    await expect(setCustomerEmail(double(query), 'user-1', 'a@example.com')).rejects.toThrow(
+      'database down',
+    );
   });
 
   it('answers false when the email belongs to another account', async () => {
-    const query = vi.fn(() => Promise.reject(Object.assign(new Error('duplicate'), { code: 'ER_DUP_ENTRY' })));
+    const query = vi.fn(() =>
+      Promise.reject(Object.assign(new Error('duplicate'), { code: 'ER_DUP_ENTRY' })),
+    );
     expect(await setCustomerEmail(double(query), 'user-1', 'a@example.com')).toBe(false);
   });
 

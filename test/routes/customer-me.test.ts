@@ -61,25 +61,31 @@ function appWith(
 }
 
 describe('customer profile routes', () => {
-  const patch = (profile: CustomerProfileService) =>
+  const patch = (profile: CustomerProfileService): request.Test =>
     request(appWith(poolDouble(vi.fn()), accountDouble(), profile))
       .patch('/api/v1/me')
       .use(loginCsrf())
       .send({ display_name: 'Ana' });
 
   it('answers 401 session_expired when the account is gone', async () => {
-    const res = await patch(profileDouble({ update: vi.fn(() => Promise.resolve({ kind: 'missing' as const })) }));
+    const res = await patch(
+      profileDouble({ update: vi.fn(() => Promise.resolve({ kind: 'missing' as const })) }),
+    );
     expect(res.status).toBe(401);
     expect(res.body).toEqual({ error: { code: 'session_expired', message: 'Session expired' } });
   });
 
   it('forwards a failed update to the error handler', async () => {
-    const res = await patch(profileDouble({ update: vi.fn(() => Promise.reject(new Error('database down'))) }));
+    const res = await patch(
+      profileDouble({ update: vi.fn(() => Promise.reject(new Error('database down'))) }),
+    );
     expect(res.status).toBe(500);
   });
 
   it('forwards a failed confirmation to the error handler', async () => {
-    const profile = profileDouble({ confirmEmail: vi.fn(() => Promise.reject(new Error('database down'))) });
+    const profile = profileDouble({
+      confirmEmail: vi.fn(() => Promise.reject(new Error('database down'))),
+    });
     const res = await request(appWith(poolDouble(vi.fn()), accountDouble(), profile))
       .post('/api/v1/me/email/confirm')
       .send({ token: 'a'.repeat(43) });

@@ -120,11 +120,9 @@ export function createCustomerMeRouter(deps: CustomerMeRouterDeps): Router {
           res.status(200).json(toCustomerProfileDto(outcome.profile));
         else if (outcome.kind === 'email_taken') res.status(409).json(EMAIL_TAKEN);
         else
-          res
-            .status(400)
-            .json({
-              error: { code: 'invalid_token', message: 'The link is not valid or has expired.' },
-            });
+          res.status(400).json({
+            error: { code: 'invalid_token', message: 'The link is not valid or has expired.' },
+          });
       } catch (error) {
         next(error);
       }
