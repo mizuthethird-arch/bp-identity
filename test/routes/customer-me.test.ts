@@ -52,6 +52,7 @@ function appWith(
       requireCustomer: passCustomer,
       account,
       profile,
+      erasure: { erase: vi.fn() },
       cookies: { prefix: '', secure: true },
       csrfAllowedOrigins: [LOGIN_ORIGIN],
     }),

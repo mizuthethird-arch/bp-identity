@@ -8,6 +8,7 @@ import {
 import { z } from 'zod';
 import type { DbPool } from '../db/pool.js';
 import type { CustomerAccountService } from '../auth/customer-account.service.js';
+import type { CustomerErasureService } from '../auth/customer-erasure.service.js';
 import type { CustomerProfileService } from '../auth/customer-profile.service.js';
 import { readCustomerProfile } from '../auth/repositories/customer-profile.repository.js';
 import { toCustomerProfileDto, toCustomerSessionDto } from '../auth/dto/customer-view.dto.js';
@@ -22,6 +23,7 @@ export interface CustomerMeRouterDeps {
   requireCustomer: RequestHandler;
   account: CustomerAccountService;
   profile: CustomerProfileService;
+  erasure: CustomerErasureService;
   cookies: CookieConfig;
   csrfAllowedOrigins: ReadonlyArray<string>;
 }
@@ -101,6 +103,36 @@ export function createCustomerMeRouter(deps: CustomerMeRouterDeps): Router {
             .status(202)
             .json({ status: 'pending_confirmation', pending_email: outcome.pendingEmail });
         } else res.status(200).json(toCustomerProfileDto(outcome.profile));
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.delete(
+    '/api/v1/me',
+    csrf,
+    deps.requireCustomer,
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        const principal = (req as AuthenticatedCustomerRequest).customer;
+        const outcome = await deps.erasure.erase(principal.userId, principal.sessionId);
+        res.setHeader('Cache-Control', 'no-store');
+        if (outcome.kind === 'accepted') res.status(202).json(outcome.request);
+        else if (outcome.kind === 'recent_signin_required') {
+          res.status(403).json({
+            error: {
+              code: 'recent_signin_required',
+              message: 'Sign in again to delete the account.',
+            },
+          });
+        } else
+          res.status(502).json({
+            error: {
+              code: 'erasure_unavailable',
+              message: 'The erasure could not be opened. Nothing was changed.',
+            },
+          });
       } catch (error) {
         next(error);
       }

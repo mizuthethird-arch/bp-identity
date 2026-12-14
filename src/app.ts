@@ -14,7 +14,9 @@ import {
   staffPasswordResetRequest,
 } from './auth/dto/password-reset.dto.js';
 import { createCustomerAuthRouter } from './routes/customer-auth.js';
+import { createCustomerErasureService } from './auth/customer-erasure.service.js';
 import { createCustomerProfileService } from './auth/customer-profile.service.js';
+import { createCustomerInternalRouter } from './routes/customer-internal.js';
 import { createCustomerMeRouter } from './routes/customer-me.js';
 import { createKeysRouter } from './routes/keys.js';
 import { createSessionService } from './auth/session.service.js';
@@ -41,7 +43,7 @@ import { importSigningKey } from './auth/signing-keys.js';
 import { verifyCustomerAccessToken } from './auth/staff-token.js';
 import { requireCustomer } from './middleware/require-customer.js';
 import { cookieSpec } from './auth/cookies.js';
-import type { ServiceClient } from './auth/service-token.service.js';
+import { issueServiceToken, type ServiceClient } from './auth/service-token.service.js';
 import { createAuthLimits } from './middleware/auth-limits.js';
 import { createMemoryStore, type RateLimitStore } from './middleware/rate-limit.js';
 import { createAdminLimits } from './middleware/admin-limits.js';
@@ -96,6 +98,13 @@ export function createApp({
     clockSkewSeconds: env.JWT_CLOCK_SKEW_SECONDS,
   };
   const customerSigning = { ...signing, audience: env.JWT_AUDIENCE_CUSTOMER };
+  const serviceTokens = {
+    clients: serviceClients,
+    keys,
+    activeKid: env.JWT_ACTIVE_KID,
+    issuer: env.JWT_ISSUER,
+    ttlSeconds: env.SERVICE_TOKEN_TTL_SECONDS,
+  };
   const customerAccount = createCustomerAccountService({ pool, sessions });
   const customerRegistration = createCustomerRegistrationService({
     pool,
@@ -120,14 +129,9 @@ export function createApp({
           credentials: true,
         }),
       );
+      app.use(createKeysRouter(keys, serviceTokens));
       app.use(
-        createKeysRouter(keys, {
-          clients: serviceClients,
-          keys,
-          activeKid: env.JWT_ACTIVE_KID,
-          issuer: env.JWT_ISSUER,
-          ttlSeconds: env.SERVICE_TOKEN_TTL_SECONDS,
-        }),
+        createCustomerInternalRouter({ pool, serviceSigning: { ...signing, audience: 'service' } }),
       );
       app.use(
         createStaffAuthRouter({
@@ -279,6 +283,21 @@ export function createApp({
             pool,
             mailer: outboundMailer,
             appUrl: env.CUSTOMER_URL,
+          }),
+          erasure: createCustomerErasureService({
+            pool,
+            customersUrl: env.CUSTOMERS_URL,
+            mintToken: async () => {
+              const self = serviceClients.find((client) => client.id === 'identity');
+              if (self === undefined) return null;
+              const issued = await issueServiceToken(
+                self.id,
+                self.secret,
+                'customers.erase',
+                serviceTokens,
+              );
+              return issued === null ? null : issued.access_token;
+            },
           }),
           cookies: cookieOptions,
           csrfAllowedOrigins: csrfOrigins,

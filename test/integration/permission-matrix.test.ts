@@ -48,12 +48,7 @@ const contract = parse(
  * than are unbuilt, so the flag is not used. A test checks that each of these answers
  * not_found, so the list cannot hide a route that exists.
  */
-const NOT_BUILT = new Set([
-  'DELETE /me',
-  'POST /me/mfa/totp',
-  'POST /me/passkeys',
-  'POST /auth/passkey',
-]);
+const NOT_BUILT = new Set(['POST /me/mfa/totp', 'POST /me/passkeys', 'POST /auth/passkey']);
 
 /**
  * Where the contract's x-access differs from how the route is built, the matrix checks the

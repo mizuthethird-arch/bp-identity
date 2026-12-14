@@ -196,6 +196,18 @@ export async function verifyCustomerAccessToken(
   return { sub: claims['sub'], sid: claims['sid'] };
 }
 
+/** The client and scopes of a service token that is authentic, unexpired and for this config's (service) audience. */
+export async function verifyServiceAccessToken(
+  token: string,
+  config: StaffTokenConfig,
+  now: Date = new Date(),
+): Promise<{ clientId: string; scopes: string[] } | null> {
+  const claims = await verifyClaims(token, config, now);
+  if (claims === null || !isNonEmptyString(claims['sub']) || typeof claims['scope'] !== 'string')
+    return null;
+  return { clientId: claims['sub'], scopes: claims['scope'].split(' ') };
+}
+
 /** Public JWK set for publishing. Keys carry their kid; private members are stripped defensively. */
 export function publicJwks(config: StaffTokenConfig): { keys: JWK[] } {
   return {
