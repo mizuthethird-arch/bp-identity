@@ -42,7 +42,12 @@ const profileInput = z
   .partial()
   .refine((value) => Object.keys(value).length > 0);
 const confirmInput = z.strictObject({ token: z.string().min(20).max(100) });
-const VALIDATION = { error: { code: 'validation_error', message: 'Send a name, a phone like +34986123456 or an email.' } };
+const VALIDATION = {
+  error: {
+    code: 'validation_error',
+    message: 'Send a name, a phone like +34986123456 or an email.',
+  },
+};
 const EMAIL_TAKEN = { error: { code: 'email_taken', message: 'Another account uses that email.' } };
 const SESSION_NOT_FOUND = {
   error: { code: 'session_not_found', message: 'Session not found' },
@@ -92,7 +97,9 @@ export function createCustomerMeRouter(deps: CustomerMeRouterDeps): Router {
         if (outcome.kind === 'missing') res.status(401).json(SESSION_EXPIRED_BODY);
         else if (outcome.kind === 'email_taken') res.status(409).json(EMAIL_TAKEN);
         else if (outcome.kind === 'pending') {
-          res.status(202).json({ status: 'pending_confirmation', pending_email: outcome.pendingEmail });
+          res
+            .status(202)
+            .json({ status: 'pending_confirmation', pending_email: outcome.pendingEmail });
         } else res.status(200).json(toCustomerProfileDto(outcome.profile));
       } catch (error) {
         next(error);
@@ -105,11 +112,19 @@ export function createCustomerMeRouter(deps: CustomerMeRouterDeps): Router {
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
         const parsed = confirmInput.safeParse(req.body);
-        const outcome = parsed.success ? await deps.profile.confirmEmail(parsed.data.token) : { kind: 'invalid_token' as const };
+        const outcome = parsed.success
+          ? await deps.profile.confirmEmail(parsed.data.token)
+          : { kind: 'invalid_token' as const };
         res.setHeader('Cache-Control', 'no-store');
-        if (outcome.kind === 'confirmed') res.status(200).json(toCustomerProfileDto(outcome.profile));
+        if (outcome.kind === 'confirmed')
+          res.status(200).json(toCustomerProfileDto(outcome.profile));
         else if (outcome.kind === 'email_taken') res.status(409).json(EMAIL_TAKEN);
-        else res.status(400).json({ error: { code: 'invalid_token', message: 'The link is not valid or has expired.' } });
+        else
+          res
+            .status(400)
+            .json({
+              error: { code: 'invalid_token', message: 'The link is not valid or has expired.' },
+            });
       } catch (error) {
         next(error);
       }

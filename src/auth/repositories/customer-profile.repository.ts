@@ -18,10 +18,20 @@ interface ProfileRow extends RowDataPacket {
 }
 
 function toProfile(row: ProfileRow): CustomerProfile {
-  return { id: row.id, email: row.email, displayName: row.display_name, phone: row.phone_e164, locale: row.locale };
+  return {
+    id: row.id,
+    email: row.email,
+    displayName: row.display_name,
+    phone: row.phone_e164,
+    locale: row.locale,
+  };
 }
 
-export async function readCustomerProfile(db: Db, userId: string, lock = false): Promise<CustomerProfile | null> {
+export async function readCustomerProfile(
+  db: Db,
+  userId: string,
+  lock = false,
+): Promise<CustomerProfile | null> {
   const [rows] = await db.query<ProfileRow[]>(
     `SELECT id, email, display_name, phone_e164, locale FROM users
       WHERE id = ? AND kind = 'customer' AND deleted_at IS NULL${lock ? ' FOR UPDATE' : ''}`,
@@ -80,14 +90,20 @@ export interface OpenEmailChange {
 }
 
 /** The change a token opens: unused and not yet expired at `at`. Locked until the transaction ends. */
-export async function findOpenEmailChange(db: Db, tokenHash: Buffer, at: Date): Promise<OpenEmailChange | null> {
+export async function findOpenEmailChange(
+  db: Db,
+  tokenHash: Buffer,
+  at: Date,
+): Promise<OpenEmailChange | null> {
   const [rows] = await db.query<RowDataPacket[]>(
     `SELECT id, user_id, new_email FROM customer_email_changes
       WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? FOR UPDATE`,
     [tokenHash, at],
   );
   const row = rows[0];
-  return row ? { id: String(row['id']), userId: String(row['user_id']), newEmail: String(row['new_email']) } : null;
+  return row
+    ? { id: String(row['id']), userId: String(row['user_id']), newEmail: String(row['new_email']) }
+    : null;
 }
 
 export async function markEmailChangeUsed(db: Db, id: string, at: Date): Promise<void> {

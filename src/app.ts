@@ -275,7 +275,11 @@ export function createApp({
             isSessionActive: (sessionId, userId) => sessions.isCustomerActive(sessionId, userId),
           }),
           account: customerAccount,
-          profile: createCustomerProfileService({ pool, mailer: outboundMailer, appUrl: env.CUSTOMER_URL }),
+          profile: createCustomerProfileService({
+            pool,
+            mailer: outboundMailer,
+            appUrl: env.CUSTOMER_URL,
+          }),
           cookies: cookieOptions,
           csrfAllowedOrigins: csrfOrigins,
         }),

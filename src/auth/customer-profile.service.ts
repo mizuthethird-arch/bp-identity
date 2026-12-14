@@ -30,7 +30,10 @@ export type ProfileOutcome =
   | { kind: 'email_taken' }
   | { kind: 'missing' };
 
-export type ConfirmOutcome = { kind: 'confirmed'; profile: CustomerProfile } | { kind: 'invalid_token' } | { kind: 'email_taken' };
+export type ConfirmOutcome =
+  | { kind: 'confirmed'; profile: CustomerProfile }
+  | { kind: 'invalid_token' }
+  | { kind: 'email_taken' };
 
 export interface CustomerProfileService {
   /** Saves the name and the phone at once. A new email is only asked: a link goes to it and the change applies on confirm. */
@@ -60,10 +63,17 @@ export function createCustomerProfileService(deps: CustomerProfileDeps): Custome
       if (current === null) return { kind: 'missing' };
       const email = changes.email?.trim().toLowerCase();
       const changesEmail = email !== undefined && email !== current.email.toLowerCase();
-      if (changesEmail && (await emailTakenByAnother(pool, email, userId))) return { kind: 'email_taken' };
-      await saveCustomerProfile(pool, userId, { displayName: changes.displayName, phone: changes.phone });
+      if (changesEmail && (await emailTakenByAnother(pool, email, userId)))
+        return { kind: 'email_taken' };
+      await saveCustomerProfile(pool, userId, {
+        displayName: changes.displayName,
+        phone: changes.phone,
+      });
       if (!changesEmail) {
-        return { kind: 'saved', profile: (await readCustomerProfile(pool, userId)) as CustomerProfile };
+        return {
+          kind: 'saved',
+          profile: (await readCustomerProfile(pool, userId)) as CustomerProfile,
+        };
       }
       const token = randomBytes(32).toString('base64url');
       await insertEmailChange(pool, {
@@ -74,7 +84,10 @@ export function createCustomerProfileService(deps: CustomerProfileDeps): Custome
         expiresAt: new Date(now().getTime() + 24 * HOUR_MS),
       });
       const locale: MailLocale = current.locale === 'gl' ? 'gl' : 'es';
-      await mailer.send({ to: email, ...renderCustomerEmailChange(locale, `${appUrl}/cuenta/correo#token=${token}`) });
+      await mailer.send({
+        to: email,
+        ...renderCustomerEmailChange(locale, `${appUrl}/cuenta/correo#token=${token}`),
+      });
       return { kind: 'pending', pendingEmail: email };
     },
 
@@ -84,10 +97,15 @@ export function createCustomerProfileService(deps: CustomerProfileDeps): Custome
         const at = now();
         const change = await findOpenEmailChange(tx, sha256(token), at);
         if (change === null) return { kind: 'invalid_token' };
-        if (await emailTakenByAnother(tx, change.newEmail, change.userId)) return { kind: 'email_taken' };
-        if (!(await setCustomerEmail(tx, change.userId, change.newEmail))) return { kind: 'email_taken' };
+        if (await emailTakenByAnother(tx, change.newEmail, change.userId))
+          return { kind: 'email_taken' };
+        if (!(await setCustomerEmail(tx, change.userId, change.newEmail)))
+          return { kind: 'email_taken' };
         await markEmailChangeUsed(tx, change.id, at);
-        return { kind: 'confirmed', profile: (await readCustomerProfile(tx, change.userId)) as CustomerProfile };
+        return {
+          kind: 'confirmed',
+          profile: (await readCustomerProfile(tx, change.userId)) as CustomerProfile,
+        };
       });
     },
   };

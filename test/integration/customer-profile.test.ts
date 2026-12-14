@@ -24,7 +24,7 @@ const logger = createLogger(
 );
 const sent: MailMessage[] = [];
 const mailer: Mailer = {
-  send: (message) => {
+  send: (message): Promise<void> => {
     sent.push(message);
     return Promise.resolve();
   },
@@ -37,7 +37,7 @@ const CONFIRM = '/api/v1/me/email/confirm';
 const ORIGIN = 'http://127.0.0.1:5283';
 
 let pool: DbPool;
-const app = () => createApp({ env: { ...env, CORS_ORIGINS: [ORIGIN] }, logger, pool, mailer });
+const app = (): ReturnType<typeof createApp> => createApp({ env: { ...env, CORS_ORIGINS: [ORIGIN] }, logger, pool, mailer });
 
 function cookieValue(res: { headers: Record<string, unknown> }, name: string): string {
   const raw = res.headers['set-cookie'];
@@ -65,10 +65,7 @@ async function signIn(email: string): Promise<string> {
 }
 
 const patch = (cookie: string, body: object) =>
-  request(app())
-    .patch(ME)
-    .use(loginCsrf(cookie))
-    .send(body);
+  request(app()).patch(ME).use(loginCsrf(cookie)).send(body);
 
 interface Body {
   email: string;
@@ -79,7 +76,8 @@ interface Body {
 
 const bodyOf = (res: { body: unknown }): Body => res.body as Body;
 
-const tokenOf = (message: MailMessage | undefined): string => /#token=([A-Za-z0-9_-]+)/.exec(message?.text ?? '')?.[1] ?? '';
+const tokenOf = (message: MailMessage | undefined): string =>
+  /#token=([A-Za-z0-9_-]+)/.exec(message?.text ?? '')?.[1] ?? '';
 
 async function rows<T extends RowDataPacket>(sql: string, params: unknown[] = []): Promise<T[]> {
   const [result] = await pool.query<T[]>(sql, params);
@@ -93,7 +91,9 @@ async function removeFixtures(): Promise<void> {
     `DELETE FROM refresh_tokens WHERE session_id IN (SELECT id FROM sessions WHERE user_id IN (${users}))`,
   );
   await pool.query(`DELETE FROM sessions WHERE user_id IN (${users})`);
-  await pool.query(`DELETE FROM users WHERE email LIKE 'customer-test-%' OR email LIKE 'nuevo-test-%'`);
+  await pool.query(
+    `DELETE FROM users WHERE email LIKE 'customer-test-%' OR email LIKE 'nuevo-test-%'`,
+  );
 }
 
 beforeAll(async () => {
@@ -155,7 +155,9 @@ describe('PATCH /api/v1/me', () => {
 
   it('refuses a write without the CSRF pair, a staff token and no session', async () => {
     const cookie = await signIn((await seedCustomer()).email);
-    expect((await request(app()).patch(ME).set('Cookie', cookie).send({ display_name: 'X' })).status).toBe(403);
+    expect(
+      (await request(app()).patch(ME).set('Cookie', cookie).send({ display_name: 'X' })).status,
+    ).toBe(403);
     const staff = await request(app())
       .post('/api/v1/staff/auth/login')
       .use(loginCsrf())
@@ -178,15 +180,28 @@ describe('changing the email', () => {
     expect(sent[0]?.to).toBe(newEmail);
     const token = tokenOf(sent[0]);
     expect(token).toHaveLength(43);
-    const user = await rows<RowDataPacket>('SELECT email, display_name FROM users WHERE id = ?', [customer.id]);
+    const user = await rows<RowDataPacket>('SELECT email, display_name FROM users WHERE id = ?', [
+      customer.id,
+    ]);
     expect(user[0]).toMatchObject({ email: customer.email, display_name: 'Ana' });
-    const stored = await rows<RowDataPacket>('SELECT token_hash FROM customer_email_changes WHERE user_id = ?', [customer.id]);
-    expect(Buffer.from(stored[0]?.['token_hash'] as Buffer).equals(createHash('sha256').update(token).digest())).toBe(true);
+    const stored = await rows<RowDataPacket>(
+      'SELECT token_hash FROM customer_email_changes WHERE user_id = ?',
+      [customer.id],
+    );
+    expect(
+      Buffer.from(stored[0]?.['token_hash'] as Buffer).equals(
+        createHash('sha256').update(token).digest(),
+      ),
+    ).toBe(true);
 
     const confirmed = await request(app()).post(CONFIRM).send({ token });
     expect(confirmed.status).toBe(200);
     expect(bodyOf(confirmed).email).toBe(newEmail);
-    expect((await rows<RowDataPacket>('SELECT email FROM users WHERE id = ?', [customer.id]))[0]?.['email']).toBe(newEmail);
+    expect(
+      (await rows<RowDataPacket>('SELECT email FROM users WHERE id = ?', [customer.id]))[0]?.[
+        'email'
+      ],
+    ).toBe(newEmail);
     expect((await request(app()).post(CONFIRM).send({ token })).status).toBe(400);
   });
 
@@ -194,8 +209,20 @@ describe('changing the email', () => {
     const cookie = await signIn((await seedCustomer()).email);
     await patch(cookie, { email: `nuevo-test-${randomUUID()}@example.com` });
     await patch(cookie, { email: `nuevo-test-${randomUUID()}@example.com` });
-    expect((await request(app()).post(CONFIRM).send({ token: tokenOf(sent[0]) })).status).toBe(400);
-    expect((await request(app()).post(CONFIRM).send({ token: tokenOf(sent[1]) })).status).toBe(200);
+    expect(
+      (
+        await request(app())
+          .post(CONFIRM)
+          .send({ token: tokenOf(sent[0]) })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await request(app())
+          .post(CONFIRM)
+          .send({ token: tokenOf(sent[1]) })
+      ).status,
+    ).toBe(200);
   });
 
   it('writes in Galician for a Galician account', async () => {
@@ -224,8 +251,13 @@ describe('changing the email', () => {
     const cookie = await signIn((await seedCustomer()).email);
     const newEmail = `nuevo-test-${randomUUID()}@example.com`;
     await patch(cookie, { email: newEmail });
-    await pool.query(`INSERT INTO users (id, email, display_name, kind) VALUES (?, ?, 'Otro', 'customer')`, [randomUUID(), newEmail]);
-    const res = await request(app()).post(CONFIRM).send({ token: tokenOf(sent[0]) });
+    await pool.query(
+      `INSERT INTO users (id, email, display_name, kind) VALUES (?, ?, 'Otro', 'customer')`,
+      [randomUUID(), newEmail],
+    );
+    const res = await request(app())
+      .post(CONFIRM)
+      .send({ token: tokenOf(sent[0]) });
     expect(res.status).toBe(409);
     expect(bodyOf(res).error.code).toBe('email_taken');
   });
@@ -243,7 +275,16 @@ describe('changing the email', () => {
   it('refuses an expired link', async () => {
     const customer = await seedCustomer();
     await patch(await signIn(customer.email), { email: `nuevo-test-${randomUUID()}@example.com` });
-    await pool.query('UPDATE customer_email_changes SET expires_at = ? WHERE user_id = ?', [new Date(Date.now() - 1000), customer.id]);
-    expect((await request(app()).post(CONFIRM).send({ token: tokenOf(sent[0]) })).status).toBe(400);
+    await pool.query('UPDATE customer_email_changes SET expires_at = ? WHERE user_id = ?', [
+      new Date(Date.now() - 1000),
+      customer.id,
+    ]);
+    expect(
+      (
+        await request(app())
+          .post(CONFIRM)
+          .send({ token: tokenOf(sent[0]) })
+      ).status,
+    ).toBe(400);
   });
 });
