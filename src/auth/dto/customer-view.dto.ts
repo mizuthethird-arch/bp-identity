@@ -3,7 +3,8 @@ export interface CustomerProfileInput {
   id: string;
   email: string;
   displayName: string;
-  phone: string | null;
+  /** Left out of the answer when undefined, so sign-in answers keep their four fields. */
+  phone?: string | null;
   locale: string;
 }
 
@@ -19,7 +20,7 @@ export function toCustomerProfileDto(input: CustomerProfileInput): Record<string
     id: input.id,
     email: input.email,
     display_name: input.displayName,
-    phone: input.phone,
+    ...(input.phone === undefined ? {} : { phone: input.phone }),
     locale: input.locale,
   };
 }

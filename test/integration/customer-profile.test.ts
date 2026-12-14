@@ -70,6 +70,15 @@ const patch = (cookie: string, body: object) =>
     .use(loginCsrf(cookie))
     .send(body);
 
+interface Body {
+  email: string;
+  phone: string | null;
+  display_name: string;
+  error: { code: string };
+}
+
+const bodyOf = (res: { body: unknown }): Body => res.body as Body;
+
 const tokenOf = (message: MailMessage | undefined): string => /#token=([A-Za-z0-9_-]+)/.exec(message?.text ?? '')?.[1] ?? '';
 
 async function rows<T extends RowDataPacket>(sql: string, params: unknown[] = []): Promise<T[]> {
@@ -119,7 +128,7 @@ describe('PATCH /api/v1/me', () => {
       locale: 'es',
     });
     const read = await request(app()).get(ME).set('Cookie', cookie);
-    expect(read.body.phone).toBe('+34986123456');
+    expect(bodyOf(read).phone).toBe('+34986123456');
     expect(sent).toHaveLength(0);
   });
 
@@ -128,7 +137,7 @@ describe('PATCH /api/v1/me', () => {
     await patch(cookie, { phone: '+34986123456' });
     const named = await patch(cookie, { display_name: 'Luis' });
     expect(named.body).toMatchObject({ display_name: 'Luis', phone: '+34986123456' });
-    expect((await patch(cookie, { phone: null })).body.phone).toBeNull();
+    expect(bodyOf(await patch(cookie, { phone: null })).phone).toBeNull();
   });
 
   it.each([
@@ -141,7 +150,7 @@ describe('PATCH /api/v1/me', () => {
     const cookie = await signIn((await seedCustomer()).email);
     const res = await patch(cookie, body);
     expect(res.status).toBe(400);
-    expect(res.body.error.code).toBe('validation_error');
+    expect(bodyOf(res).error.code).toBe('validation_error');
   });
 
   it('refuses a write without the CSRF pair, a staff token and no session', async () => {
@@ -176,7 +185,7 @@ describe('changing the email', () => {
 
     const confirmed = await request(app()).post(CONFIRM).send({ token });
     expect(confirmed.status).toBe(200);
-    expect(confirmed.body.email).toBe(newEmail);
+    expect(bodyOf(confirmed).email).toBe(newEmail);
     expect((await rows<RowDataPacket>('SELECT email FROM users WHERE id = ?', [customer.id]))[0]?.['email']).toBe(newEmail);
     expect((await request(app()).post(CONFIRM).send({ token })).status).toBe(400);
   });
@@ -207,7 +216,7 @@ describe('changing the email', () => {
     const other = await seedCustomer();
     const res = await patch(await signIn((await seedCustomer()).email), { email: other.email });
     expect(res.status).toBe(409);
-    expect(res.body.error.code).toBe('email_taken');
+    expect(bodyOf(res).error.code).toBe('email_taken');
     expect(sent).toHaveLength(0);
   });
 
@@ -218,7 +227,7 @@ describe('changing the email', () => {
     await pool.query(`INSERT INTO users (id, email, display_name, kind) VALUES (?, ?, 'Otro', 'customer')`, [randomUUID(), newEmail]);
     const res = await request(app()).post(CONFIRM).send({ token: tokenOf(sent[0]) });
     expect(res.status).toBe(409);
-    expect(res.body.error.code).toBe('email_taken');
+    expect(bodyOf(res).error.code).toBe('email_taken');
   });
 
   it.each([
@@ -228,7 +237,7 @@ describe('changing the email', () => {
   ])('refuses %s with 400 invalid_token', async (_name, body) => {
     const res = await request(app()).post(CONFIRM).send(body);
     expect(res.status).toBe(400);
-    expect(res.body.error.code).toBe('invalid_token');
+    expect(bodyOf(res).error.code).toBe('invalid_token');
   });
 
   it('refuses an expired link', async () => {

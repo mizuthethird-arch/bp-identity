@@ -42,6 +42,7 @@ function appWith(pool: DbPool, account: CustomerAccountService): express.Express
       pool,
       requireCustomer: passCustomer,
       account,
+      profile: { update: vi.fn(), confirmEmail: vi.fn() },
       cookies: { prefix: '', secure: true },
       csrfAllowedOrigins: [LOGIN_ORIGIN],
     }),
