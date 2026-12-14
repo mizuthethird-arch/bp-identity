@@ -4,6 +4,7 @@
  */
 export const ERROR_CODES = [
   'already_staff',
+  'email_taken',
   'bad_request',
   'code_expired',
   'csrf',
@@ -16,6 +17,7 @@ export const ERROR_CODES = [
   'invalid_code',
   'invalid_credentials',
   'invalid_link',
+  'invalid_token',
   'last_owner',
   'link_expired',
   'locked',

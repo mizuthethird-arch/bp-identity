@@ -203,6 +203,7 @@ describe('GET /api/v1/me', () => {
       id: customer.id,
       email: customer.email,
       display_name: 'Cliente Prueba',
+      phone: null,
       locale: 'es',
     });
   });

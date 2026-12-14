@@ -8,8 +8,9 @@ import {
 import { z } from 'zod';
 import type { DbPool } from '../db/pool.js';
 import type { CustomerAccountService } from '../auth/customer-account.service.js';
+import type { CustomerProfileService } from '../auth/customer-profile.service.js';
+import { readCustomerProfile } from '../auth/repositories/customer-profile.repository.js';
 import { toCustomerProfileDto, toCustomerSessionDto } from '../auth/dto/customer-view.dto.js';
-import { findUserById } from '../auth/repositories/user.repository.js';
 import type { CookieConfig } from '../auth/cookies.js';
 import { csrfProtection } from '../middleware/csrf.js';
 import type { CustomerPrincipal } from '../middleware/require-customer.js';
@@ -20,6 +21,7 @@ export interface CustomerMeRouterDeps {
   /** Resolves the customer principal, so every route below needs a live customer session. */
   requireCustomer: RequestHandler;
   account: CustomerAccountService;
+  profile: CustomerProfileService;
   cookies: CookieConfig;
   csrfAllowedOrigins: ReadonlyArray<string>;
 }
@@ -27,6 +29,26 @@ export interface CustomerMeRouterDeps {
 type AuthenticatedCustomerRequest = Request & { customer: CustomerPrincipal };
 
 const sessionIdSchema = z.uuid();
+const profileInput = z
+  .strictObject({
+    display_name: z.string().trim().min(1).max(80),
+    phone: z
+      .string()
+      .transform((value) => value.replace(/[\s-]/g, ''))
+      .pipe(z.string().regex(/^\+[1-9]\d{7,14}$/))
+      .nullable(),
+    email: z.email().max(254),
+  })
+  .partial()
+  .refine((value) => Object.keys(value).length > 0);
+const confirmInput = z.strictObject({ token: z.string().min(20).max(100) });
+const VALIDATION = {
+  error: {
+    code: 'validation_error',
+    message: 'Send a name, a phone like +34986123456 or an email.',
+  },
+};
+const EMAIL_TAKEN = { error: { code: 'email_taken', message: 'Another account uses that email.' } };
 const SESSION_NOT_FOUND = {
   error: { code: 'session_not_found', message: 'Session not found' },
 };
@@ -45,12 +67,62 @@ export function createCustomerMeRouter(deps: CustomerMeRouterDeps): Router {
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
         const principal = (req as AuthenticatedCustomerRequest).customer;
-        const user = await findUserById(deps.pool, principal.userId);
-        if (user === null) {
+        const profile = await readCustomerProfile(deps.pool, principal.userId);
+        if (profile === null) {
           res.status(401).json(SESSION_EXPIRED_BODY);
           return;
         }
-        res.status(200).json(toCustomerProfileDto(user));
+        res.status(200).json(toCustomerProfileDto(profile));
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.patch(
+    '/api/v1/me',
+    csrf,
+    deps.requireCustomer,
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        const parsed = profileInput.safeParse(req.body);
+        if (!parsed.success) {
+          res.status(400).json(VALIDATION);
+          return;
+        }
+        const principal = (req as AuthenticatedCustomerRequest).customer;
+        const { display_name: displayName, phone, email } = parsed.data;
+        const outcome = await deps.profile.update(principal.userId, { displayName, phone, email });
+        res.setHeader('Cache-Control', 'no-store');
+        if (outcome.kind === 'missing') res.status(401).json(SESSION_EXPIRED_BODY);
+        else if (outcome.kind === 'email_taken') res.status(409).json(EMAIL_TAKEN);
+        else if (outcome.kind === 'pending') {
+          res
+            .status(202)
+            .json({ status: 'pending_confirmation', pending_email: outcome.pendingEmail });
+        } else res.status(200).json(toCustomerProfileDto(outcome.profile));
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    '/api/v1/me/email/confirm',
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        const parsed = confirmInput.safeParse(req.body);
+        const outcome = parsed.success
+          ? await deps.profile.confirmEmail(parsed.data.token)
+          : { kind: 'invalid_token' as const };
+        res.setHeader('Cache-Control', 'no-store');
+        if (outcome.kind === 'confirmed')
+          res.status(200).json(toCustomerProfileDto(outcome.profile));
+        else if (outcome.kind === 'email_taken') res.status(409).json(EMAIL_TAKEN);
+        else
+          res.status(400).json({
+            error: { code: 'invalid_token', message: 'The link is not valid or has expired.' },
+          });
       } catch (error) {
         next(error);
       }

@@ -14,6 +14,7 @@ import {
   staffPasswordResetRequest,
 } from './auth/dto/password-reset.dto.js';
 import { createCustomerAuthRouter } from './routes/customer-auth.js';
+import { createCustomerProfileService } from './auth/customer-profile.service.js';
 import { createCustomerMeRouter } from './routes/customer-me.js';
 import { createKeysRouter } from './routes/keys.js';
 import { createSessionService } from './auth/session.service.js';
@@ -274,6 +275,11 @@ export function createApp({
             isSessionActive: (sessionId, userId) => sessions.isCustomerActive(sessionId, userId),
           }),
           account: customerAccount,
+          profile: createCustomerProfileService({
+            pool,
+            mailer: outboundMailer,
+            appUrl: env.CUSTOMER_URL,
+          }),
           cookies: cookieOptions,
           csrfAllowedOrigins: csrfOrigins,
         }),

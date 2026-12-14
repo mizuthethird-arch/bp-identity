@@ -77,7 +77,7 @@ describe('owner_locked migration', () => {
     await seedReferenceData(pool, await ensureDefaultVenue(pool));
     const everyKey = PERMISSION_CATALOG.map((p) => p.key).sort();
 
-    await migrateDown(pool, 2);
+    await migrateDown(pool, 3);
     expect(await lockedKeys(pool)).toEqual(everyKey);
 
     await runMigrations(pool);
