@@ -36,11 +36,9 @@ function ownerHeader(): string {
   );
 }
 
-function call(method: 'get' | 'put', path: string): request.Test {
-  return request(createApp({ env, logger, pool, mailer: { send: () => Promise.resolve() } }))
-    [method](path)
-    .set('X-BP-Identity', ownerHeader())
-    .set('X-Request-Id', REQUEST_ID);
+function call(path: string): request.Test {
+  const app = createApp({ env, logger, pool, mailer: { send: () => Promise.resolve() } });
+  return request(app).get(path).set('X-BP-Identity', ownerHeader()).set('X-Request-Id', REQUEST_ID);
 }
 
 beforeAll(async () => {
@@ -54,13 +52,13 @@ afterAll(async () => {
 
 describe('T049 identity reached directly ignores X-BP-Identity [SEC]', () => {
   it.each([
-    ['get', '/api/v1/staff/auth/me'],
-    ['get', '/api/v1/staff'],
-    ['get', '/api/v1/roles'],
-    ['get', '/api/v1/devices'],
-    ['get', '/api/v1/me'],
-  ] as const)('%s %s without a cookie answers 401', async (method, path) => {
-    const res = await call(method, path);
+    '/api/v1/staff/auth/me',
+    '/api/v1/staff',
+    '/api/v1/roles',
+    '/api/v1/devices',
+    '/api/v1/me',
+  ])('GET %s without a cookie answers 401', async (path) => {
+    const res = await call(path);
     expect(res.status).toBe(401);
   });
 });

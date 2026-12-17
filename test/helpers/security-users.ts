@@ -41,7 +41,9 @@ export async function removeSecurityUsers(pool: DbPool): Promise<void> {
   const sessions = `SELECT id FROM sessions WHERE user_id IN (${users})`;
   await pool.query(`DELETE FROM refresh_tokens WHERE session_id IN (${sessions})`);
   await pool.query(`DELETE FROM sessions WHERE user_id IN (${users})`);
-  await pool.query(`UPDATE devices SET remembered_staff_id = NULL WHERE remembered_staff_id IN (${staff})`);
+  await pool.query(
+    `UPDATE devices SET remembered_staff_id = NULL WHERE remembered_staff_id IN (${staff})`,
+  );
   await pool.query(`DELETE FROM staff_pins WHERE staff_id IN (${staff})`);
   await pool.query(
     `DELETE FROM magic_link_codes WHERE magic_link_id IN (SELECT id FROM magic_links WHERE user_id IN (${users}))`,

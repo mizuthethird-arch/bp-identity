@@ -146,7 +146,9 @@ describe('T049 secrets are stored only as hashes [SEC]', () => {
   it('keeps no raw refresh, device or password reset token in any table', async () => {
     mails.length = 0;
     expect((await post('/api/v1/staff/auth/password/forgot', { email: EMAIL })).status).toBe(202);
-    const mailTokens = mails.flatMap((m) => [...m.text.matchAll(/token=([A-Za-z0-9_-]{20,})/g)].map((x) => x[1] as string));
+    const mailTokens = mails.flatMap((m) =>
+      [...m.text.matchAll(/token=([A-Za-z0-9_-]{20,})/g)].map((x) => x[1] as string),
+    );
     const secrets = [
       valueOf(line(loginCookies, 'bp_s_rt')),
       valueOf(line(loginCookies, '__Secure-bp_dev')),
