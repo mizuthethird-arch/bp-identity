@@ -65,6 +65,10 @@ Severity reflects impact and ease of exploitation as read from the code. Line nu
 - **Logout without a refresh cookie (SR-18).** Customer and staff logout both answer 204 and clear their cookies when only the access cookie is sent, and 401 when neither cookie is sent. Without the refresh cookie the session is still not revoked.
 - **Device list.** Active devices are listed first, then devices revoked in the last 30 days, newest first, capped at 200 rows. Revoked devices can no longer push active ones out of the list, unless a venue has more than 200 active devices.
 
+- **Role administration (SR-02).** `staff.manage` is an owner-locked permission, so only the owner role can hold it and reach `PUT /roles/:id/permissions`. No other role can grant itself or anyone else a permission. Closed without a code change; `test/integration/roles-admin.test.ts` covers the 403 for floor and kitchen.
+- **Service tokens (SR-10).** `POST /internal/oauth/token` now counts failed answers: 10 per client id and 30 per address in 15 minutes, then 429. Issued tokens do not count. The gateway answers 404 for every path that is not in its route table and for `sys` routes, so `/internal/*` is not reachable from the internet. Auditing issue and failure is still open.
+- **Security suite (T049 card).** `test/security` checks that known and unknown emails get the same status, body and a median time within 50 ms on staff login, magic link and forgot password and on customer login, forgot password and registration; the production cookie flags; that no raw refresh, device or reset token is stored in any table; and that a signed `X-BP-Identity` header sent straight to the service is ignored.
+
 ## Checked and sound
 
 - **Header spoofing.** The service never reads `X-BP-Identity`. Every route authenticates from its own cookie and verifies the JWT itself, then checks the session in the database on each request (`src/middleware/require-staff.ts`, `require-customer.ts`). Nothing a caller can put in a header sets the principal. (`TRUST_PROXY` is the separate concern in SR-14.)
