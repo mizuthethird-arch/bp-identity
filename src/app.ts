@@ -129,7 +129,7 @@ export function createApp({
           credentials: true,
         }),
       );
-      app.use(createKeysRouter(keys, serviceTokens));
+      app.use(createKeysRouter(keys, serviceTokens, limits.serviceToken));
       app.use(
         createCustomerInternalRouter({ pool, serviceSigning: { ...signing, audience: 'service' } }),
       );

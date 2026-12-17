@@ -73,9 +73,19 @@ describe('runtime image', () => {
     expect(runtime).toContain('rm -rf /usr/local/lib/node_modules/npm');
   });
 
-  it('upgrades the glibc and util-linux packages that have fixed HIGH CVEs', () => {
+  it('upgrades the glibc, util-linux and shadow packages that have fixed HIGH CVEs', () => {
     const runtime = readFileSync('Dockerfile', 'utf8').split('AS runtime')[1] ?? '';
-    for (const name of ['libc6', 'libc-bin', 'util-linux', 'libmount1', 'libblkid1', 'mount']) {
+    const names = [
+      'libc6',
+      'libc-bin',
+      'util-linux',
+      'libmount1',
+      'libblkid1',
+      'mount',
+      'login',
+      'passwd',
+    ];
+    for (const name of names) {
       expect(runtime).toMatch(new RegExp(`--only-upgrade[^&]*\\b${name}\\b`));
     }
   });

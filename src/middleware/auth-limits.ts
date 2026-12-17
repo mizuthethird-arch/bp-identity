@@ -20,6 +20,7 @@ export interface AuthLimits {
   customerLogin: RequestHandler;
   customerForgot: RequestHandler;
   google: RequestHandler;
+  serviceToken: RequestHandler;
 }
 
 /**
@@ -100,6 +101,22 @@ export function createAuthLimits(store: RateLimitStore, deviceCookieName: string
     ]),
     google: rateLimit(store, [
       { name: 'google-ip', limit: 20, windowMs: FIFTEEN_MINUTES_MS, key: byIp, failuresOnly: true },
+    ]),
+    serviceToken: rateLimit(store, [
+      {
+        name: 'service-token-client',
+        limit: 10,
+        windowMs: FIFTEEN_MINUTES_MS,
+        key: byBodyField('client_id'),
+        failuresOnly: true,
+      },
+      {
+        name: 'service-token-ip',
+        limit: 30,
+        windowMs: FIFTEEN_MINUTES_MS,
+        key: byIp,
+        failuresOnly: true,
+      },
     ]),
     customerForgot: rateLimit(store, [
       { name: 'customer-forgot-ip', limit: 10, windowMs: FIFTEEN_MINUTES_MS, key: byIp },

@@ -1,4 +1,4 @@
-import express, { Router } from 'express';
+import express, { Router, type RequestHandler } from 'express';
 import type { SigningKey } from '../auth/staff-token.js';
 import { issueServiceToken, type ServiceTokenConfig } from '../auth/service-token.service.js';
 
@@ -8,6 +8,9 @@ const INVALID_CLIENT = { error: 'invalid_client' };
 export function createKeysRouter(
   keys: ReadonlyArray<SigningKey>,
   tokens: ServiceTokenConfig,
+  limit: RequestHandler = (_req, _res, next) => {
+    next();
+  },
 ): Router {
   const router = Router();
   const jwks = { keys: keys.map((key) => ({ ...key.publicJwk, use: 'sig', alg: 'ES256' })) };
@@ -19,6 +22,7 @@ export function createKeysRouter(
   router.post(
     '/internal/oauth/token',
     express.urlencoded({ extended: false, limit: '4kb' }),
+    limit,
     async (req, res) => {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const field = (name: string): string => (typeof body[name] === 'string' ? body[name] : '');

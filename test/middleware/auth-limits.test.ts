@@ -173,3 +173,26 @@ describe('T049 audit fixes for the pairing ceiling', () => {
     expect((await post(apps[1], '10.9.8.1', {}, 410)).status).toBe(410);
   });
 });
+
+describe('T049 service token failures are limited', () => {
+  it('service token: 10 failures per client id in 15 minutes, from any address', async () => {
+    const apps = pair((l) => l.serviceToken);
+    await spend(apps, 10, (app, i) =>
+      post(app, `10.9.0.${String(i)}`, { client_id: 'scheduler' }, 401),
+    );
+    const res = await post(apps[0], '10.9.0.99', { client_id: 'scheduler' }, 401);
+    expect(res.status).toBe(429);
+    expect(res.headers['retry-after']).toBe('900');
+  });
+
+  it('service token: 30 failures per IP in 15 minutes across client ids', async () => {
+    const apps = pair((l) => l.serviceToken);
+    await spend(apps, 30, (app, i) => post(app, '10.9.1.1', { client_id: `c${String(i)}` }, 401));
+    expect((await post(apps[1], '10.9.1.1', { client_id: 'other' }, 401)).status).toBe(429);
+  });
+
+  it('service token: issued tokens do not count', async () => {
+    const apps = pair((l) => l.serviceToken);
+    await spend(apps, 40, (app) => post(app, '10.9.2.1', { client_id: 'scheduler' }, 200));
+  });
+});
