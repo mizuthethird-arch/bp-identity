@@ -8,7 +8,13 @@ import { createLogger } from '../../src/logger.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
 import type { MailMessage } from '../../src/mail/mailer.js';
 import { runMigrations } from '../helpers/migrate.js';
-import { clearLoginFixtures, seedLoginFixtures } from '../helpers/login-fixtures.js';
+import { seedLoginFixtures } from '../helpers/login-fixtures.js';
+import {
+  createSecurityStaff,
+  removeSecurityUsers,
+  SECURITY_PASSWORD,
+  securityEmail,
+} from '../helpers/security-users.js';
 
 const env = parseEnv(process.env);
 const logger = createLogger(
@@ -20,8 +26,7 @@ const logger = createLogger(
   }),
 );
 const ORIGIN = 'http://127.0.0.1:5283';
-const EMAIL = 'encargado@example.com';
-const PASSWORD = 'Str0ng!Pass#1';
+const EMAIL = securityEmail('cookies');
 const CSRF = 'host-csrf-token';
 
 let pool: DbPool;
@@ -69,9 +74,10 @@ beforeAll(async () => {
   pool = createPool(env);
   await runMigrations(pool);
   await seedLoginFixtures(pool);
+  await createSecurityStaff(pool, EMAIL);
   const res = await post('/api/v1/staff/auth/login', {
     email: EMAIL,
-    password: PASSWORD,
+    password: SECURITY_PASSWORD,
     remember_device: true,
   });
   expect(res.status).toBe(200);
@@ -79,7 +85,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await clearLoginFixtures(pool);
+  await removeSecurityUsers(pool);
   await pool.end();
 });
 
