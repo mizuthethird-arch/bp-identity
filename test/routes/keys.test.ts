@@ -124,3 +124,18 @@ describe('issueServiceToken', () => {
     expect(issued?.expires_in).toBe(300);
   });
 });
+
+describe('T049 POST /internal/oauth/token behind a limiter', () => {
+  it('runs the limiter after the body is read, so it can key on client_id', async () => {
+    const seen: unknown[] = [];
+    const limited = express().use(
+      createKeysRouter(keys, config, (req, res) => {
+        seen.push((req.body as Record<string, unknown>)['client_id']);
+        res.status(429).json({ error: 'rate_limited' });
+      }),
+    );
+    const res = await request(limited).post('/internal/oauth/token').type('form').send(valid);
+    expect(res.status).toBe(429);
+    expect(seen).toEqual(['scheduler']);
+  });
+});
