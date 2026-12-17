@@ -26,6 +26,13 @@ const logger = createLogger(
   }),
 );
 const ORIGIN = 'http://127.0.0.1:5283';
+let nextIp = 0;
+
+/** A new client address per request, so the per-address limits never mix into the result. */
+function clientIp(): string {
+  nextIp += 1;
+  return `10.49.${String(Math.floor(nextIp / 250))}.${String(nextIp % 250)}`;
+}
 const SAMPLES = 9;
 const MAX_MEDIAN_GAP_MS = 50;
 
@@ -38,7 +45,7 @@ function post(path: string, body: object): request.Test {
     pool,
     mailer: { send: () => Promise.resolve() },
   });
-  return request(app).post(path).use(loginCsrf()).send(body);
+  return request(app).post(path).use(loginCsrf()).set('X-Forwarded-For', clientIp()).send(body);
 }
 
 const staffEmails: string[] = [];

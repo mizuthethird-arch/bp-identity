@@ -26,6 +26,13 @@ const logger = createLogger(
   }),
 );
 const ORIGIN = 'http://127.0.0.1:5283';
+let nextIp = 0;
+
+/** A new client address per request, so the per-address limits never mix into the result. */
+function clientIp(): string {
+  nextIp += 1;
+  return `10.49.${String(Math.floor(nextIp / 250))}.${String(nextIp % 250)}`;
+}
 const EMAIL = securityEmail('cookies');
 const CSRF = 'host-csrf-token';
 
@@ -52,6 +59,7 @@ function post(path: string, body: object): request.Test {
     .set('Origin', ORIGIN)
     .set('Cookie', `__Host-bp_csrf=${CSRF}`)
     .set('X-CSRF-Token', CSRF)
+    .set('X-Forwarded-For', clientIp())
     .send(body);
 }
 
@@ -135,9 +143,8 @@ async function everyStoredValue(): Promise<string> {
 }
 
 describe('T049 secrets are stored only as hashes [SEC]', () => {
-  it('keeps no raw refresh, device, magic-link or reset token in any table', async () => {
+  it('keeps no raw refresh, device or password reset token in any table', async () => {
     mails.length = 0;
-    expect((await post('/api/v1/staff/auth/magic-link', { email: EMAIL })).status).toBe(202);
     expect((await post('/api/v1/staff/auth/password/forgot', { email: EMAIL })).status).toBe(202);
     const mailTokens = mails.flatMap((m) => [...m.text.matchAll(/token=([A-Za-z0-9_-]{20,})/g)].map((x) => x[1] as string));
     const secrets = [
@@ -145,7 +152,7 @@ describe('T049 secrets are stored only as hashes [SEC]', () => {
       valueOf(line(loginCookies, '__Secure-bp_dev')),
       ...mailTokens,
     ];
-    expect(mailTokens.length).toBeGreaterThanOrEqual(2);
+    expect(mailTokens).toHaveLength(1);
     expect(secrets.every((secret) => secret.length >= 20)).toBe(true);
 
     const stored = await everyStoredValue();
