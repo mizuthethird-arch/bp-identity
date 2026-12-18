@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { renderCustomerAccountExists } from '../../src/mail/templates/customer-account-exists.js';
 import { renderCustomerPasswordReset } from '../../src/mail/templates/customer-password-reset.js';
 
-const LINK = 'https://customers.test/auth/reset#token=abc';
+const LINK = 'https://customers.test/restablecer#token=abc';
 
 describe('customer password reset mail', () => {
   it('writes the Spanish copy and carries the link once in the text body', () => {

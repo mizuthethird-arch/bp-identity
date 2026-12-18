@@ -43,6 +43,9 @@ const WINDOW_MS = 15 * MINUTE_MS;
 /** Staff reset their panel password; customers reset their customer app password. */
 export type ResetAudience = 'staff' | 'customer';
 
+/** The panel serves the staff reset form, the public site the customer one. */
+const RESET_PAGES: Record<ResetAudience, string> = { staff: '/auth/reset', customer: '/restablecer' };
+
 export interface PasswordResetServiceDeps {
   pool: DbPool;
   mailer: Mailer;
@@ -176,7 +179,7 @@ export function createPasswordResetService(deps: PasswordResetServiceDeps): Pass
       });
     });
 
-    const mail = renderResetMail(input.locale, `${appUrl}/auth/reset#token=${token}`);
+    const mail = renderResetMail(input.locale, `${appUrl}${RESET_PAGES[audience]}#token=${token}`);
     await mailer.send({
       to: user.email,
       subject: mail.subject,
