@@ -44,7 +44,10 @@ const WINDOW_MS = 15 * MINUTE_MS;
 export type ResetAudience = 'staff' | 'customer';
 
 /** The panel serves the staff reset form, the public site the customer one. */
-const RESET_PAGES: Record<ResetAudience, string> = { staff: '/auth/reset', customer: '/restablecer' };
+const RESET_PAGES: Record<ResetAudience, string> = {
+  staff: '/auth/reset',
+  customer: '/restablecer',
+};
 
 export interface PasswordResetServiceDeps {
   pool: DbPool;
