@@ -810,6 +810,15 @@ describe('POST /api/v1/auth/password/forgot', () => {
     expect(mailer.sent.map((message) => message.to)).toEqual([customer.email]);
   });
 
+  it('links the customer to the public site reset page, not the staff panel one', async () => {
+    const customer = await seedCustomer();
+
+    await postJson(FORGOT, { email: customer.email });
+
+    expect(mailer.sent[0]?.text).toContain('/restablecer#token=');
+    expect(mailer.sent[0]?.text).not.toContain('/auth/reset');
+  });
+
   it('answers 400 validation_error for a malformed email', async () => {
     const res = await postJson(FORGOT, { email: 'not-an-email' });
 
