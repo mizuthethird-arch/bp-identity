@@ -6,12 +6,17 @@ import { verifyServiceAccessToken, type StaffTokenConfig } from '../auth/staff-t
 import type { DbPool } from '../db/pool.js';
 import { SESSION_EXPIRED_BODY } from '../middleware/require-staff.js';
 
+interface PinCheck {
+  result: 'ok' | 'wrong_pin' | 'locked' | 'no_pin';
+  attempts_left: number | null;
+  locked_until: string | null;
+}
+
 const pinBody = z.strictObject({ pin: z.string().regex(/^\d{4,8}$/) });
 
-function toPinCheck(result: PinVerifyResult) {
-  const reason = result.ok ? 'ok' : result.reason;
+function toPinCheck(result: PinVerifyResult): PinCheck {
   return {
-    result: reason,
+    result: result.ok ? 'ok' : result.reason,
     attempts_left: 'attemptsLeft' in result ? result.attemptsLeft : null,
     locked_until: 'lockedUntil' in result ? result.lockedUntil.toISOString() : null,
   };
