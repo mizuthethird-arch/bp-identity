@@ -17,6 +17,7 @@ import { createCustomerAuthRouter } from './routes/customer-auth.js';
 import { createCustomerErasureService } from './auth/customer-erasure.service.js';
 import { createCustomerProfileService } from './auth/customer-profile.service.js';
 import { createCustomerInternalRouter } from './routes/customer-internal.js';
+import { createStaffInternalRouter } from './routes/staff-internal.js';
 import { createCustomerMeRouter } from './routes/customer-me.js';
 import { createKeysRouter } from './routes/keys.js';
 import { createSessionService } from './auth/session.service.js';
@@ -132,6 +133,14 @@ export function createApp({
       app.use(createKeysRouter(keys, serviceTokens, limits.serviceToken));
       app.use(
         createCustomerInternalRouter({ pool, serviceSigning: { ...signing, audience: 'service' } }),
+      );
+      app.use(
+        createStaffInternalRouter({
+          pool,
+          pins,
+          venueId: env.VENUE_ID,
+          serviceSigning: { ...signing, audience: 'service' },
+        }),
       );
       app.use(
         createStaffAuthRouter({
