@@ -10,6 +10,8 @@ The browser reaches every route through the gateway at `/api/v1/...`. Identity k
 - `GET /api/v1/staff/auth/me`, `csrf`, `GET` and `DELETE /api/v1/staff/auth/device`, `PUT /api/v1/staff/me/pin`
 - `GET /.well-known/jwks.json`: public signing keys, cached for 5 minutes.
 - `POST /internal/oauth/token`: OAuth client credentials for service tokens (`application/x-www-form-urlencoded`: `grant_type=client_credentials`, `client_id`, `client_secret`, `scope`). Tokens last `SERVICE_TOKEN_TTL_SECONDS` (5 minutes) with audience `service`. Clients come from `SERVICE_CLIENT_SCOPES` (`scheduler=jobs.run`) and the secret file `service_client_secret_<client>` in `SERVICE_CLIENT_SECRETS_DIR`.
+- `GET /internal/staff` (service token, scope `staff.read`): the names of everyone who has been on the staff of the venue, for the working-time record.
+- `POST /internal/staff/{id}/pin-check` (scope `staff.pin`): checks the PIN of an active person for a clock-in. Wrong PINs count towards the lock.
 
 ## Data
 
