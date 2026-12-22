@@ -8,7 +8,7 @@ const ONLINE_WINDOW_MS = 90 * 1000;
 export const DEVICE_CONFIG = { console_sound: true } as const;
 
 export const createPairingCodeSchema = z.strictObject({
-  kind: z.enum(['console_tablet', 'staff_phone']),
+  kind: z.enum(['console_tablet', 'staff_phone', 'display_screen']),
   name: z.string().trim().min(1).max(80),
 });
 
@@ -19,7 +19,7 @@ export const pairRequestSchema = z.strictObject({
 export const deviceIdSchema = z.guid();
 
 export const PAIRING_CODE_VALIDATION_MESSAGE =
-  'send kind (console_tablet or staff_phone) and name (1 to 80 characters)';
+  'send kind (console_tablet, staff_phone or display_screen) and name (1 to 80 characters)';
 export const PAIR_VALIDATION_MESSAGE = 'send code as six digits';
 export const DEVICE_ID_VALIDATION_MESSAGE = 'id must be a uuid';
 

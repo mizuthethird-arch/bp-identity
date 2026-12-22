@@ -196,6 +196,7 @@ export function createApp({
         createDevicesRouter({
           cookies: cookieOptions,
           signing,
+          accessTtlSeconds: env.STAFF_ACCESS_TTL_SECONDS,
           sessions,
           permissionsForRole: (roleKey: string) => permissionCache.get(roleKey),
           csrfAllowedOrigins: csrfOrigins,

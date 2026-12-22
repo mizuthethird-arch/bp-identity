@@ -123,6 +123,24 @@ export function signCustomerAccessToken(
   return signClaims({ ...claims }, config, ttlSeconds, now);
 }
 
+/** Signs the access token of a paired TV. It names no person or session and can only read the display. */
+export function signDisplayToken(
+  device: { id: string; venueId: string },
+  config: StaffTokenConfig,
+  ttlSeconds: number,
+): Promise<string> {
+  const claims = {
+    sub: device.id,
+    dev: device.id,
+    vid: device.venueId,
+    venue_id: device.venueId,
+    rol: 'display',
+    role: 'display',
+    permissions: ['display.view'],
+  };
+  return signClaims(claims, config, ttlSeconds, new Date());
+}
+
 const PIN_CONFIRMATION_SECONDS = 120;
 
 /** Signs the proof that this staff member just typed their PIN. Other services require it on sensitive changes. */

@@ -1,7 +1,7 @@
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import type { Db } from '../../db/transaction.js';
 
-export type PairingKind = 'console_tablet' | 'staff_phone';
+export type PairingKind = 'console_tablet' | 'staff_phone' | 'display_screen';
 
 export interface NewPairingCode {
   id: string;
