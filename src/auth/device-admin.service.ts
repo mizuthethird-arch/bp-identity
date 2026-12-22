@@ -5,12 +5,14 @@ import type { DbPool } from '../db/pool.js';
 import { withTransaction } from '../db/transaction.js';
 import { hashDeviceToken } from './device-token.service.js';
 import {
+  findActiveDeviceById,
   findPairedDeviceId,
   listDevicesOfVenue,
   lockActiveDeviceOfVenue,
   revokeDevice,
   touchDevice,
   type DeviceListRecord,
+  type DeviceRecord,
 } from './repositories/device.repository.js';
 import {
   revokeRefreshTokensOfDevice,
@@ -33,8 +35,8 @@ export interface DeviceAdminService {
   list(venueId: string): Promise<DeviceListRecord[]>;
   /** Returns false when no live device of the venue has that id. */
   revoke(input: RevokeDeviceInput): Promise<boolean>;
-  /** True when the token belongs to a live paired device. That device is marked as seen. */
-  heartbeat(token: string): Promise<boolean>;
+  /** The live paired device the token belongs to, marked as seen, or null. */
+  heartbeat(token: string): Promise<DeviceRecord | null>;
 }
 
 const REVOKED_HISTORY_MS = 30 * 24 * 60 * 60 * 1000;
@@ -89,9 +91,9 @@ export function createDeviceAdminService(deps: DeviceAdminServiceDeps): DeviceAd
 
     async heartbeat(token) {
       const deviceId = await findPairedDeviceId(pool, hashDeviceToken(token));
-      if (deviceId === null) return false;
+      if (deviceId === null) return null;
       await touchDevice(pool, deviceId, now());
-      return true;
+      return findActiveDeviceById(pool, deviceId);
     },
   };
 }

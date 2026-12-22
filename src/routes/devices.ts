@@ -29,7 +29,7 @@ import type { DeviceAdminService } from '../auth/device-admin.service.js';
 import type { DevicePairingService } from '../auth/device-pairing.service.js';
 import type { SessionService } from '../auth/session.service.js';
 import type { AdminLimits } from '../middleware/admin-limits.js';
-import { verifyStaffAccessToken } from '../auth/staff-token.js';
+import { signDisplayToken, verifyStaffAccessToken } from '../auth/staff-token.js';
 import type { StaffSigningConfig } from './staff-auth.js';
 import { csrfProtection } from '../middleware/csrf.js';
 import { parseCookies } from '../middleware/cookies.js';
@@ -44,6 +44,7 @@ import { requirePin } from '../middleware/require-pin.js';
 export interface DevicesRouterDeps {
   cookies: CookieConfig;
   signing: StaffSigningConfig;
+  accessTtlSeconds: number;
   sessions: SessionService;
   permissionsForRole: StaffAuthDeps['permissionsForRole'];
   csrfAllowedOrigins: ReadonlyArray<string>;
@@ -72,18 +73,21 @@ function randomToken(): string {
 /**
  * Pairing codes, paired devices and the device heartbeat. Every route except pair and
  * heartbeat needs devices.manage. Pair is public and limited per address. Heartbeat
- * answers only to the device cookie, never to a staff session.
+ * answers only to the device cookie, never to a staff session, and renews the access of a TV.
  */
 export function createDevicesRouter(deps: DevicesRouterDeps): Router {
   const router = Router();
   const deviceSpec: CookieSpec = cookieSpec('device', deps.cookies);
   const csrfSpec: CookieSpec = cookieSpec('csrf', deps.cookies);
+  const accessSpec: CookieSpec = cookieSpec('staff_access', deps.cookies, {
+    maxAgeSeconds: deps.accessTtlSeconds,
+  });
   const csrf = csrfProtection({
     allowedOrigins: deps.csrfAllowedOrigins,
     csrfCookieName: `${deps.cookies.prefix}bp_csrf`,
   });
   const staffAuthDeps: StaffAuthDeps = {
-    accessCookieName: cookieSpec('staff_access', deps.cookies).name,
+    accessCookieName: accessSpec.name,
     verifyAccess: async (token) => verifyStaffAccessToken(token, deps.signing),
     isSessionAndStaffActive: (sid, stf) => deps.sessions.isActive(sid, stf),
     permissionsForRole: deps.permissionsForRole,
@@ -169,11 +173,19 @@ export function createDevicesRouter(deps: DevicesRouterDeps): Router {
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
         const token = parseCookies(req.headers.cookie).get(deviceSpec.name) ?? '';
-        const alive = await deps.devices.heartbeat(token);
-        if (!alive) {
+        const device = await deps.devices.heartbeat(token);
+        if (!device) {
           res.setHeader('Set-Cookie', clearCookieHeader(deviceSpec));
           res.status(401).json(DEVICE_REVOKED);
           return;
+        }
+        res.setHeader('Cache-Control', 'no-store');
+        if (device.kind === 'display_screen') {
+          const access = await signDisplayToken(device, deps.signing, deps.accessTtlSeconds);
+          res.setHeader('Set-Cookie', [
+            serializeCookie(accessSpec, access),
+            serializeCookie(deviceSpec, token),
+          ]);
         }
         res.status(200).json({ config: DEVICE_CONFIG, commands: [] });
       } catch (error) {

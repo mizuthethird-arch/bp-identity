@@ -447,7 +447,7 @@ describe('POST /api/v1/devices/pairing-codes', () => {
     expect((res.body as CodeBody).code).toMatch(/^\d{6}$/);
   });
 
-  it('refuses a kind outside console_tablet and staff_phone with 400 validation_error', async () => {
+  it('refuses a kind that cannot be paired with 400 validation_error', async () => {
     const owner = await login(OWNER_EMAIL);
     const app = makeApp();
     const kinds = ['panel_browser', 'bar_tablet', 'owner_desktop', 'Console_Tablet', ''];
