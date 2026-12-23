@@ -21,7 +21,7 @@ The identity database holds `users`, `staff_members`, `sessions`, `refresh_token
 
 ## Settings
 
-See `.env.example`. Secrets come from Docker secrets through `<VAR>_FILE`: `DB_PASSWORD`, `JWT_SIGNING_KEYS` (the `{"keys": [...]}` set of `make secrets`), `JWT_ACTIVE_KID`, `MAGIC_LINK_CODE_PEPPER`.
+See `.env.example`. Secrets come from Docker secrets through `<VAR>_FILE`: `DB_PASSWORD`, `JWT_SIGNING_KEYS` (the `{"keys": [...]}` set of `make secrets`), `JWT_ACTIVE_KID`, `MAGIC_LINK_CODE_PEPPER`, `MFA_SECRET_KEY` (32 characters or more; losing it means everybody enrols their authenticator again). Passkeys belong to the host of `PANEL_URL`.
 
 ## Run the tests (Docker only)
 

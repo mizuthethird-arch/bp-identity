@@ -147,7 +147,9 @@ const envSchema = z
     MAIL_FROM: z.email().default('no-reply@praza.local'),
     /** Secret that keys the six-digit magic-link code hash. Never logged. */
     MAGIC_LINK_CODE_PEPPER: z.string().min(32),
-    /** Base URL of the staff panel. Password-reset emails point here. */
+    /** Secret that encrypts the TOTP secrets and keys the hash of the recovery codes. Never logged. */
+    MFA_SECRET_KEY: z.string().min(32),
+    /** Base URL of the staff panel. Password-reset emails point here, and passkeys belong to its host. */
     PANEL_URL: z.url().default('http://127.0.0.1:5283'),
     /** Base URL of the customer app. Customer mails point here. */
     CUSTOMER_URL: z.url().default('http://127.0.0.1:5284'),
@@ -227,6 +229,7 @@ const FILE_VARIABLES = [
   'JWT_SIGNING_KEYS',
   'JWT_ACTIVE_KID',
   'MAGIC_LINK_CODE_PEPPER',
+  'MFA_SECRET_KEY',
   'GOOGLE_CLIENT_SECRET',
 ];
 

@@ -1,6 +1,6 @@
+import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import argon2 from 'argon2';
 import request from 'supertest';
@@ -40,19 +40,15 @@ interface MatrixCase {
 }
 
 const contract = parse(
-  readFileSync(join(import.meta.dirname, '..', 'contract', 'identity.yaml'), 'utf8'),
+  readFileSync(
+    fileURLToPath(import.meta.resolve('@barpraza/contracts/openapi/identity.yaml')),
+    'utf8',
+  ),
 ) as Contract;
 
 /**
- * Operations the app does not serve yet. The contract copy flags more operations as skeletons
- * than are unbuilt, so the flag is not used. A test checks that each of these answers
- * not_found, so the list cannot hide a route that exists.
- */
-const NOT_BUILT = new Set(['POST /me/mfa/totp', 'POST /me/passkeys', 'POST /auth/passkey']);
-
-/**
  * Where the contract's x-access differs from how the route is built, the matrix checks the
- * built behaviour. The contract copy is not changed here; each entry is a contract fix to make
+ * built behaviour. Each entry is a contract fix to make
  * upstream in @barpraza/contracts.
  * - switch runs behind requireAuth, so it is auth, not pub.
  * - the remembered-device routes and Google sign-in take their credential from a cookie or an
@@ -81,7 +77,7 @@ const logger = createLogger(
   }),
 );
 
-const ALL_CASES: MatrixCase[] = Object.entries(contract.paths).flatMap(([path, operations]) =>
+const CASES: MatrixCase[] = Object.entries(contract.paths).flatMap(([path, operations]) =>
   METHODS.flatMap((method) => {
     const operation = operations[method];
     const key = `${method.toUpperCase()} ${path}`;
@@ -96,19 +92,12 @@ const ALL_CASES: MatrixCase[] = Object.entries(contract.paths).flatMap(([path, o
     ];
   }),
 );
-const CASES = ALL_CASES.filter((item) => !NOT_BUILT.has(item.key));
-const NOT_BUILT_CASES = ALL_CASES.filter((item) => NOT_BUILT.has(item.key));
 
 /** The cases with the given access value, or every admin:<permission> case for 'admin:'. */
 function byAccess(access: string): MatrixCase[] {
   return CASES.filter((item) =>
     access === 'admin:' ? item.access.startsWith('admin:') : item.access === access,
   );
-}
-
-/** True for the service's own answer to a route it does not serve. */
-function isUnknownRoute(body: unknown): boolean {
-  return (body as { error?: { code?: string } } | undefined)?.error?.code === 'not_found';
 }
 
 let pool: DbPool;
@@ -165,14 +154,6 @@ describe('T049 permission matrix over the identity contract', () => {
   it('reads the operations the contract declares', () => {
     expect(CASES.length).toBeGreaterThan(30);
     expect(CASES.find((item) => item.key === 'POST /staff/auth/switch')?.access).toBe('auth');
-  });
-
-  it.each(NOT_BUILT_CASES)('$key is not built yet', async (item) => {
-    const res = await call(item, '');
-    expect({ key: item.key, unknownRoute: isUnknownRoute(res.body) }).toEqual({
-      key: item.key,
-      unknownRoute: true,
-    });
   });
 
   it.each(byAccess('pub'))('$key answers without a session', async (item) => {

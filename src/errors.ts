@@ -3,6 +3,7 @@
  * code adds it here first. test/contract/error-codes.test.ts fails on any other literal.
  */
 export const ERROR_CODES = [
+  'already_enabled',
   'already_staff',
   'email_taken',
   'erasure_unavailable',
@@ -19,15 +20,19 @@ export const ERROR_CODES = [
   'invalid_code',
   'invalid_credentials',
   'invalid_link',
+  'invalid_passkey',
   'invalid_token',
   'last_owner',
   'link_expired',
   'locked',
+  'mfa_required',
   'no_panel_access',
+  'not_enrolled',
   'not_found',
   'oidc_invalid',
   'oidc_unavailable',
   'owner_locked_permission',
+  'passkey_taken',
   'payload_too_large',
   'pin_not_set',
   'pin_session_not_allowed',

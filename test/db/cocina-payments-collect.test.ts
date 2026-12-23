@@ -40,7 +40,7 @@ afterAll(async () => {
 
 describe('migration 0016 cocina without payments.collect', () => {
   it('removes payments.collect from Cocina and keeps it for Sala y barra and Encargado', async () => {
-    await migrateDown(pool, 3);
+    await migrateDown(pool, 4);
     await giveCocinaPaymentsCollect();
     expect(await holders()).toContain(ROLE_IDS.kitchen);
 
@@ -56,7 +56,7 @@ describe('migration 0016 cocina without payments.collect', () => {
 
   it('puts payments.collect back for Cocina when migrating down', async () => {
     await runMigrations(pool);
-    await migrateDown(pool, 3);
+    await migrateDown(pool, 4);
     expect(await holders()).toEqual([ROLE_IDS.owner, ROLE_IDS.floor, ROLE_IDS.kitchen].sort());
   });
 });

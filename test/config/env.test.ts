@@ -16,6 +16,7 @@ const signingKey = {
 
 const validSource = {
   MAGIC_LINK_CODE_PEPPER: 'test-pepper-with-at-least-32-characters',
+  MFA_SECRET_KEY: Buffer.alloc(32, 1).toString('base64url'),
   DB_HOST: 'db',
   DB_USER: 'app',
   DB_PASSWORD: 'super-secret-value',
@@ -58,6 +59,7 @@ describe('parseEnv', () => {
     }
     source.DB_PASSWORD = 'from-the-secret-file';
     source.MAGIC_LINK_CODE_PEPPER = 'p'.repeat(32);
+    source.MFA_SECRET_KEY = 'm'.repeat(32);
     source.JWT_SIGNING_KEYS = JSON.stringify([{ ...jwk, kid }]);
     source.JWT_ACTIVE_KID = kid;
 
@@ -401,6 +403,7 @@ describe('Docker secret files', () => {
       JWT_SIGNING_KEYS: _k,
       JWT_ACTIVE_KID: _a,
       MAGIC_LINK_CODE_PEPPER: _m,
+      MFA_SECRET_KEY: _f,
       ...rest
     } = validSource;
     const env = parseEnv({
@@ -409,6 +412,7 @@ describe('Docker secret files', () => {
       JWT_SIGNING_KEYS_FILE: file('keys', JSON.stringify({ keys: [signingKey] })),
       JWT_ACTIVE_KID_FILE: file('kid', 'k1'),
       MAGIC_LINK_CODE_PEPPER_FILE: file('pepper', 'p'.repeat(32)),
+      MFA_SECRET_KEY_FILE: file('mfa', 'm'.repeat(32)),
     });
     expect(env.DB_PASSWORD).toBe('from-file');
     expect(env.signingKeys).toHaveLength(1);

@@ -5,11 +5,16 @@ import { randomBytes } from 'node:crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import type { AuditLogger } from '../audit/audit-logger.js';
 import type { DbPool } from '../db/pool.js';
-import { loginStaff, type LoginDeps } from '../auth/login.service.js';
-import { loginRequestSchema, LOGIN_VALIDATION_MESSAGE } from '../auth/dto/login-request.dto.js';
+import { loginStaff, type LoginError, type PasswordLoginDeps } from '../auth/login.service.js';
+import {
+  loginRequestSchema,
+  LOGIN_VALIDATION_MESSAGE,
+  type LoginRequestDto,
+} from '../auth/dto/login-request.dto.js';
 import { toLoginResponseDto, type SessionGrant } from '../auth/dto/login-response.dto.js';
 import type { SessionService } from '../auth/session.service.js';
 import type { RefreshTokenService } from '../auth/refresh-token.service.js';
+import { sendRateLimited } from '../middleware/rate-limit.js';
 import type { AuthLimits } from '../middleware/auth-limits.js';
 import type { AdminLimits } from '../middleware/admin-limits.js';
 import { requestContext, type RequestContext } from '../middleware/request-context.js';
@@ -45,6 +50,7 @@ import type { DeviceTokenService, DeviceUnlockResult } from '../auth/device-toke
 import { toDeviceViewDto } from '../auth/dto/device-view.dto.js';
 import { pinRequestSchema, PIN_VALIDATION_MESSAGE } from '../auth/dto/pin-request.dto.js';
 import { switchRequestSchema, SWITCH_VALIDATION_MESSAGE } from '../auth/dto/switch-request.dto.js';
+import type { MfaService, SecondFactor } from '../auth/mfa.service.js';
 import type { PinService } from '../auth/pin.service.js';
 import {
   acceptInvitationSchema,
@@ -94,6 +100,7 @@ export interface StaffAuthRouterDeps {
   permissionsForRole: StaffAuthDeps['permissionsForRole'];
   selfPins: SelfPinService;
   pins: PinService;
+  mfa: MfaService;
   invitations: StaffInvitationService;
 }
 
@@ -124,9 +131,44 @@ const DEVICE_NOT_REMEMBERED = {
 const WRONG_PIN = { error: { code: 'wrong_pin', message: 'Wrong PIN' } };
 const DEVICE_REVOKED = { error: { code: 'device_revoked', message: 'Device is no longer valid' } };
 
+function secondFactorOf(body: LoginRequestDto): SecondFactor | null {
+  if (body.code !== undefined) return { code: body.code };
+  if (body.recovery_code !== undefined) return { recoveryCode: body.recovery_code };
+  return null;
+}
+
+function sendLoginError(res: Response, error: LoginError): void {
+  switch (error.kind) {
+    case 'no_staff_access':
+      res.status(403).json({
+        error: { code: 'no_panel_access', message: 'No panel access for this account' },
+      });
+      return;
+    case 'mfa_required':
+      res.locals['notAFailure'] = true;
+      res.status(401).json({ error: { code: 'mfa_required', message: 'A code is needed' } });
+      return;
+    case 'invalid_code':
+      res.status(401).json({ error: { code: 'invalid_code', message: 'Wrong or used code' } });
+      return;
+    case 'rate_limited':
+      sendRateLimited(res, error.retryAfterSeconds);
+      return;
+    case 'invalid_credentials':
+      res
+        .status(401)
+        .json({ error: { code: 'invalid_credentials', message: 'Invalid credentials' } });
+  }
+}
+
 export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
   const router = Router();
-  const loginDeps: LoginDeps = { pool: deps.pool, sessions: deps.sessions, audit: deps.audit };
+  const loginDeps: PasswordLoginDeps = {
+    pool: deps.pool,
+    sessions: deps.sessions,
+    audit: deps.audit,
+    mfa: deps.mfa,
+  };
   const accessSpec: CookieSpec = cookieSpec('staff_access', deps.cookies, {
     maxAgeSeconds: deps.accessTtlSeconds,
   });
@@ -258,17 +300,10 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           parsed.data.email,
           parsed.data.password,
           (req as ContextRequest).context,
+          secondFactorOf(parsed.data),
         );
         if (!result.ok) {
-          if (result.error.kind === 'no_staff_access') {
-            res.status(403).json({
-              error: { code: 'no_panel_access', message: 'No panel access for this account' },
-            });
-            return;
-          }
-          res
-            .status(401)
-            .json({ error: { code: 'invalid_credentials', message: 'Invalid credentials' } });
+          sendLoginError(res, result.error);
           return;
         }
 

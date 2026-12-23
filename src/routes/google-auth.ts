@@ -1,4 +1,3 @@
-import { staffAccessClaims } from '../auth/access-claims.js';
 import { randomBytes } from 'node:crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import type { GoogleSignInResult, GoogleSignInService } from '../auth/google-sign-in.service.js';
@@ -7,7 +6,6 @@ import {
   GOOGLE_SIGN_IN_VALIDATION_MESSAGE,
 } from '../auth/dto/google-sign-in.dto.js';
 import { toCustomerProfileDto } from '../auth/dto/customer-view.dto.js';
-import { toLoginResponseDto, type SessionGrant } from '../auth/dto/login-response.dto.js';
 import {
   cookieSpec,
   serializeCookie,
@@ -15,11 +13,8 @@ import {
   type CookieSpec,
 } from '../auth/cookies.js';
 import type { RefreshTokenService } from '../auth/refresh-token.service.js';
-import {
-  signCustomerAccessToken,
-  signStaffAccessToken,
-  type StaffTokenConfig,
-} from '../auth/staff-token.js';
+import { signCustomerAccessToken, type StaffTokenConfig } from '../auth/staff-token.js';
+import { answerStaffSession } from './staff-session.js';
 import type { AuthLimits } from '../middleware/auth-limits.js';
 import { parseCookies } from '../middleware/cookies.js';
 import { csrfProtection } from '../middleware/csrf.js';
@@ -67,12 +62,6 @@ export function createGoogleAuthRouter(deps: GoogleAuthRouterDeps): Router {
   const customerRefreshSpec: CookieSpec = cookieSpec('customer_refresh', deps.cookies, {
     maxAgeSeconds: deps.refreshTtlSeconds,
   });
-  const staffAccessSpec: CookieSpec = cookieSpec('staff_access', deps.cookies, {
-    maxAgeSeconds: deps.accessTtlSeconds,
-  });
-  const staffRefreshSpec: CookieSpec = cookieSpec('staff_refresh', deps.cookies, {
-    maxAgeSeconds: deps.refreshTtlSeconds,
-  });
   const csrfSpec: CookieSpec = cookieSpec('csrf', deps.cookies, {
     maxAgeSeconds: deps.refreshTtlSeconds,
   });
@@ -112,43 +101,12 @@ export function createGoogleAuthRouter(deps: GoogleAuthRouterDeps): Router {
     res.status(200).json({ user: toCustomerProfileDto(result.account) });
   }
 
-  async function answerStaff(
-    res: Response,
-    result: Extract<GoogleSignInResult, { outcome: 'staff' }>,
-  ): Promise<void> {
-    const claims = await staffAccessClaims(
-      {
-        sub: result.user.id,
-        sid: result.sessionId,
-        stf: result.staff.id,
-        vid: result.staff.venueId,
-        rol: result.staff.role,
-        amr: 'google',
-      },
-      deps,
-    );
-    const access = await signStaffAccessToken(claims, deps.staffSigning, deps.accessTtlSeconds);
-    const refresh = await deps.refreshTokens.issue({
-      sessionId: result.sessionId,
-      ttlSeconds: deps.refreshTtlSeconds,
-    });
-    setCookies(res, [
-      serializeCookie(staffAccessSpec, access),
-      serializeCookie(staffRefreshSpec, refresh.token),
-    ]);
-    const grant: SessionGrant = {
-      permissions: await deps.permissionsForRole(result.staff.role),
-      expiresAt: new Date(Date.now() + deps.accessTtlSeconds * 1000),
-    };
-    res.status(200).json(toLoginResponseDto(result.user, result.staff, grant));
-  }
-
   async function answer(res: Response, result: GoogleSignInResult): Promise<void> {
     switch (result.outcome) {
       case 'customer':
         return answerCustomer(res, result);
       case 'staff':
-        return answerStaff(res, result);
+        return answerStaffSession(res, result, 'google', { ...deps, signing: deps.staffSigning });
       case 'no_panel_access':
         res.status(403).json(NO_PANEL_ACCESS_BODY);
         return;

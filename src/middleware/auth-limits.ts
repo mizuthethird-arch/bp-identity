@@ -20,6 +20,8 @@ export interface AuthLimits {
   customerLogin: RequestHandler;
   customerForgot: RequestHandler;
   google: RequestHandler;
+  passkeyOptions: RequestHandler;
+  passkey: RequestHandler;
   serviceToken: RequestHandler;
 }
 
@@ -101,6 +103,18 @@ export function createAuthLimits(store: RateLimitStore, deviceCookieName: string
     ]),
     google: rateLimit(store, [
       { name: 'google-ip', limit: 20, windowMs: FIFTEEN_MINUTES_MS, key: byIp, failuresOnly: true },
+    ]),
+    passkeyOptions: rateLimit(store, [
+      { name: 'passkey-options-ip', limit: 60, windowMs: FIFTEEN_MINUTES_MS, key: byIp },
+    ]),
+    passkey: rateLimit(store, [
+      {
+        name: 'passkey-ip',
+        limit: 20,
+        windowMs: FIFTEEN_MINUTES_MS,
+        key: byIp,
+        failuresOnly: true,
+      },
     ]),
     serviceToken: rateLimit(store, [
       {

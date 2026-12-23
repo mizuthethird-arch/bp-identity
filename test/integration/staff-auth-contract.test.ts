@@ -1,7 +1,7 @@
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { parse } from 'yaml';
@@ -15,8 +15,7 @@ import { createPinService } from '../../src/auth/pin.service.js';
 import { loginCsrf } from '../helpers/login-csrf.js';
 import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
 
-// Every staff-auth response is checked against test/contract/identity.yaml, a copy of
-// @barpraza/contracts openapi/identity.yaml. Update the copy when the contract changes.
+// Every staff-auth response is checked against @barpraza/contracts openapi/identity.yaml.
 
 const env = parseEnv(process.env);
 const logger = createLogger(
@@ -45,7 +44,10 @@ interface Spec {
 }
 
 const spec = parse(
-  readFileSync(join(import.meta.dirname, '..', 'contract', 'identity.yaml'), 'utf8'),
+  readFileSync(
+    fileURLToPath(import.meta.resolve('@barpraza/contracts/openapi/identity.yaml')),
+    'utf8',
+  ),
 ) as Spec;
 const ajv = new Ajv2020({ strict: false, allErrors: true });
 for (const format of ['uuid', 'email', 'date-time']) ajv.addFormat(format, true);

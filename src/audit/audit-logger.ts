@@ -4,6 +4,9 @@ import type { AppLogger } from '../logger.js';
 import type { Db } from '../db/transaction.js';
 import { currentRequestScope } from './request-scope.js';
 
+type MfaAuditType = 'mfa.enabled' | 'mfa.disabled' | 'mfa.recovery_codes_renewed';
+type PasskeyAuditType = 'passkey.added' | 'passkey.removed';
+
 export type AuditEvent =
   | {
       type: 'login.succeeded';
@@ -12,7 +15,11 @@ export type AuditEvent =
       sessionId: string;
       venueId?: string;
     }
-  | { type: 'login.failed'; reason: 'invalid_credentials' | 'account_locked'; userId?: string }
+  | {
+      type: 'login.failed';
+      reason: 'invalid_credentials' | 'account_locked' | 'invalid_code';
+      userId?: string;
+    }
   | { type: 'login.forbidden'; reason: 'no_staff_access'; userId: string }
   | { type: 'login.rate_limited' }
   | { type: 'session.revoked'; sessionId: string; userId: string }
@@ -45,6 +52,8 @@ export type AuditEvent =
   | { type: 'session.rejected'; reason: 'invalid_token' | 'revoked' | 'expired' }
   | { type: 'password.reset'; userId: string }
   | { type: 'pin.self_reset'; staffId: string; userId: string }
+  | { type: MfaAuditType; staffId: string; userId: string }
+  | { type: PasskeyAuditType; staffId: string; userId: string; passkeyId: string }
   | { type: 'device.paired'; deviceId: string; venueId: string; pairedBy: string; kind: string }
   | { type: 'device.revoked'; deviceId: string; venueId: string; revokedBy: string }
   | { type: 'venue.pause'; venueId: string; staffId: string; duration: string }
@@ -158,9 +167,18 @@ function toEntry(event: AuditEvent): AuditEntry {
     case 'venue.resume':
       return { level: 'info', details: { staffId: event.staffId } };
     case 'pin.self_reset':
+    case 'mfa.enabled':
+    case 'mfa.disabled':
+    case 'mfa.recovery_codes_renewed':
       return {
         level: 'info',
         details: { staffId: event.staffId, userId: event.userId },
+      };
+    case 'passkey.added':
+    case 'passkey.removed':
+      return {
+        level: 'info',
+        details: { staffId: event.staffId, userId: event.userId, passkeyId: event.passkeyId },
       };
     case 'device.paired':
       return { level: 'info', details: { deviceId: event.deviceId, kind: event.kind } };
@@ -279,6 +297,11 @@ function rowOf(event: AuditEvent): AuditRow {
         entityId: event.userId,
       };
     case 'pin.self_reset':
+    case 'mfa.enabled':
+    case 'mfa.disabled':
+    case 'mfa.recovery_codes_renewed':
+    case 'passkey.added':
+    case 'passkey.removed':
       return {
         venueId: null,
         actorKind: 'staff',

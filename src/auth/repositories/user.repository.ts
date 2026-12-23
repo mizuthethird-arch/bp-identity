@@ -50,7 +50,7 @@ export function toUserRecord(row: UserRow): UserRecord {
   };
 }
 
-function isDuplicateKey(error: unknown): boolean {
+export function isDuplicateKey(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ER_DUP_ENTRY';
 }
 
