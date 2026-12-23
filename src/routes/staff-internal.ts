@@ -1,7 +1,10 @@
 import { Router, type Request, type RequestHandler } from 'express';
 import { z } from 'zod';
 import type { PinService, PinVerifyResult } from '../auth/pin.service.js';
-import { listStaffNames } from '../auth/repositories/staff-directory.repository.js';
+import {
+  listActiveStaffWith,
+  listStaffNames,
+} from '../auth/repositories/staff-directory.repository.js';
 import { verifyServiceAccessToken, type StaffTokenConfig } from '../auth/staff-token.js';
 import type { DbPool } from '../db/pool.js';
 import { SESSION_EXPIRED_BODY } from '../middleware/require-staff.js';
@@ -13,6 +16,13 @@ interface PinCheck {
 }
 
 const pinBody = z.strictObject({ pin: z.string().regex(/^\d{4,8}$/) });
+
+const staffQuery = z.object({
+  permission: z
+    .string()
+    .regex(/^[a-z]+\.[a-z]+$/)
+    .optional(),
+});
 
 function toPinCheck(result: PinVerifyResult): PinCheck {
   return {
@@ -48,8 +58,18 @@ export function createStaffInternalRouter(deps: {
       }
     };
 
-  router.get('/internal/staff', requireScope('staff.read'), async (_req, res) => {
-    res.json({ staff: await listStaffNames(deps.pool, deps.venueId) });
+  router.get('/internal/staff', requireScope('staff.read'), async (req, res) => {
+    const query = staffQuery.safeParse(req.query);
+    if (!query.success) {
+      res.status(400).json({ error: { code: 'validation_error', message: 'Invalid permission' } });
+      return;
+    }
+    const { permission } = query.data;
+    const staff =
+      permission === undefined
+        ? await listStaffNames(deps.pool, deps.venueId)
+        : await listActiveStaffWith(deps.pool, deps.venueId, permission);
+    res.json({ staff });
   });
 
   router.post(

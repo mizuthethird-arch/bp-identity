@@ -22,7 +22,10 @@ export interface RateLimitRule {
   windowMs: number;
   /** The value to count by. Answers undefined to skip the rule for this request. */
   key: (req: Request) => string | undefined;
-  /** Counts only requests answered with 400 or above, so a shared venue IP is not locked by successes. */
+  /**
+   * Counts only requests answered with 400 or above, so a shared venue IP is not locked by successes.
+   * A route sets res.locals.notAFailure when such an answer is a normal step.
+   */
   failuresOnly?: boolean;
   /** Counts only requests answered with one of these statuses. Takes precedence over failuresOnly. */
   statuses?: readonly number[];
@@ -31,6 +34,11 @@ export interface RateLimitRule {
 const RATE_LIMITED = {
   error: { code: 'rate_limited', message: 'Too many requests. Try again later.' },
 };
+
+export function sendRateLimited(res: Response, retryAfterSeconds: number): void {
+  res.setHeader('Retry-After', String(retryAfterSeconds));
+  res.status(429).json(RATE_LIMITED);
+}
 
 export function hashKey(value: string): string {
   return createHash('sha256').update(value).digest('base64url');
@@ -122,15 +130,19 @@ export function rateLimit(store: RateLimitStore, rules: RateLimitRule[]): Reques
           const statuses = rule.statuses;
           undoUnlessCounted(store, key, res, (status) => statuses.includes(status));
         } else if (rule.failuresOnly === true) {
-          undoUnlessCounted(store, key, res, (status) => status >= 400);
+          undoUnlessCounted(
+            store,
+            key,
+            res,
+            (status) => status >= 400 && res.locals['notAFailure'] !== true,
+          );
         }
       }
       if (waitMs === 0) {
         next();
         return;
       }
-      res.setHeader('Retry-After', String(Math.ceil(waitMs / 1000)));
-      res.status(429).json(RATE_LIMITED);
+      sendRateLimited(res, Math.ceil(waitMs / 1000));
     } catch (error) {
       next(error);
     }

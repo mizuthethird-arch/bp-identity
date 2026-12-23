@@ -4,7 +4,7 @@ import type { DbPool } from '../../db/pool.js';
 import { endSessions } from './end-sessions.js';
 
 export type SessionSurface = 'panel' | 'customer';
-export type SessionAuthMethod = 'password' | 'pin' | 'google' | 'magic_link';
+export type SessionAuthMethod = 'password' | 'pin' | 'google' | 'magic_link' | 'passkey';
 
 export interface NewSession {
   id: string;

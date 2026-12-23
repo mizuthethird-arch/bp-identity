@@ -19,6 +19,11 @@ import { createCustomerProfileService } from './auth/customer-profile.service.js
 import { createCustomerInternalRouter } from './routes/customer-internal.js';
 import { createStaffInternalRouter } from './routes/staff-internal.js';
 import { createCustomerMeRouter } from './routes/customer-me.js';
+import { createMeSecurityRouter } from './routes/me-security.js';
+import { createPasskeyAuthRouter } from './routes/passkey-auth.js';
+import { createMfaService } from './auth/mfa.service.js';
+import { createPasskeyService } from './auth/passkey.service.js';
+import { createSecretBox } from './auth/secret-box.js';
 import { createKeysRouter } from './routes/keys.js';
 import { createSessionService } from './auth/session.service.js';
 import { createRefreshTokenService } from './auth/refresh-token.service.js';
@@ -90,6 +95,13 @@ export function createApp({
   });
   const outboundMailer = mailer ?? createMailerFromEnv(env);
   const audit = createAuditLogger(logger, env.VENUE_ID);
+  const mfa = createMfaService({
+    pool,
+    audit,
+    box: createSecretBox(env.MFA_SECRET_KEY),
+    limits: rateStore,
+  });
+  const passkeys = createPasskeyService({ pool, sessions, audit, panelUrl: env.PANEL_URL });
   const keys = env.signingKeys.map(importSigningKey);
   const signing = {
     keys,
@@ -148,6 +160,7 @@ export function createApp({
           adminLimits,
           selfPins: createSelfPinService({ pool, audit }),
           pins,
+          mfa,
           invitations: createStaffInvitationService({
             pool,
             mailer: outboundMailer,
@@ -190,6 +203,34 @@ export function createApp({
               permissionCache.invalidate(roleKey);
             },
           }),
+        }),
+      );
+      app.use(
+        createMeSecurityRouter({
+          pool,
+          mfa,
+          passkeys,
+          cookies: cookieOptions,
+          signing,
+          sessions,
+          permissionsForRole: (roleKey: string) => permissionCache.get(roleKey),
+          csrfAllowedOrigins: csrfOrigins,
+          editLimit: adminLimits.edit,
+        }),
+      );
+      app.use(
+        createPasskeyAuthRouter({
+          limits,
+          passkeys,
+          devices,
+          refreshTokens: createRefreshTokenService({ pool }),
+          permissionsForRole: (roleKey: string) => permissionCache.get(roleKey),
+          staffName: (staffId: string) => findStaffName(pool, staffId),
+          signing,
+          cookies: cookieOptions,
+          accessTtlSeconds: env.STAFF_ACCESS_TTL_SECONDS,
+          refreshTtlSeconds: env.STAFF_REFRESH_TTL_SECONDS,
+          csrfAllowedOrigins: csrfOrigins,
         }),
       );
       app.use(

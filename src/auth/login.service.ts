@@ -13,10 +13,16 @@ import {
   markStaffAccess,
   type StaffRecord,
 } from './repositories/staff.repository.js';
+import type { MfaService, SecondFactor } from './mfa.service.js';
 import type { SessionService } from './session.service.js';
 import type { SessionAuthMethod } from './repositories/session.repository.js';
 
-export type LoginError = { kind: 'invalid_credentials' } | { kind: 'no_staff_access' };
+export type LoginError =
+  | { kind: 'invalid_credentials' }
+  | { kind: 'no_staff_access' }
+  | { kind: 'mfa_required' }
+  | { kind: 'invalid_code' }
+  | { kind: 'rate_limited'; retryAfterSeconds: number };
 
 export interface LoginContext {
   ipHash: Buffer | null;
@@ -46,6 +52,8 @@ export interface LoginDeps {
   now?: () => Date;
 }
 
+export type PasswordLoginDeps = LoginDeps & { mfa: Pick<MfaService, 'state' | 'verify'> };
+
 // Unknown emails are verified against a real argon2 hash of a random secret so
 // their response time matches a wrong password. Prevents user enumeration by timing.
 const DUMMY_HASH_PROMISE = argon2.hash(randomUUID());
@@ -73,15 +81,35 @@ async function invalidCredentials(
   return { ok: false, error: { kind: 'invalid_credentials' } };
 }
 
+/** Asks for the second factor of a person who has one. Null when the sign-in may go on. */
+async function secondFactorError(
+  deps: PasswordLoginDeps,
+  userId: string,
+  factor: SecondFactor | null,
+): Promise<LoginError | null> {
+  const { totpEnabled } = await deps.mfa.state(userId);
+  if (!totpEnabled) return null;
+  if (factor === null) return { kind: 'mfa_required' };
+
+  const check = await deps.mfa.verify(userId, factor);
+  if (check.ok) return null;
+  if (check.reason === 'rate_limited') {
+    return { kind: 'rate_limited', retryAfterSeconds: check.retryAfterSeconds };
+  }
+  await deps.audit.record({ type: 'login.failed', reason: 'invalid_code', userId }, deps.pool);
+  return { kind: 'invalid_code' };
+}
+
 /**
  * Staff panel sign-in. Business rules only: SQL lives in repositories and the
  * session lifecycle lives in the session service.
  */
 export async function loginStaff(
-  deps: LoginDeps,
+  deps: PasswordLoginDeps,
   email: string,
   password: string,
   context: LoginContext,
+  factor: SecondFactor | null = null,
 ): Promise<LoginResult> {
   const { pool, audit } = deps;
 
@@ -104,6 +132,9 @@ export async function loginStaff(
     );
     return { ok: false, error: { kind: 'no_staff_access' } };
   }
+
+  const factorError = await secondFactorError(deps, user.id, factor);
+  if (factorError !== null) return { ok: false, error: factorError };
 
   const sessionId = await openStaffSession(deps, user, staff, context, 'password');
   return {

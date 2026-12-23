@@ -14,6 +14,7 @@ const signingKey = {
 
 const validSource = {
   MAGIC_LINK_CODE_PEPPER: 'test-pepper-with-at-least-32-characters',
+  MFA_SECRET_KEY: Buffer.alloc(32, 1).toString('base64url'),
   DB_HOST: 'db',
   DB_USER: 'app',
   DB_PASSWORD: 'super-secret-value',

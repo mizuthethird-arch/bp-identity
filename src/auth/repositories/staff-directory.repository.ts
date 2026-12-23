@@ -22,3 +22,24 @@ export async function listStaffNames(pool: DbPool, venueId: string): Promise<Sta
     is_active: row['active'] === 1,
   }));
 }
+
+/** The active people of the venue whose role has a permission. */
+export async function listActiveStaffWith(
+  pool: DbPool,
+  venueId: string,
+  permission: string,
+): Promise<StaffName[]> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT sm.id, sm.display_name
+       FROM staff_members sm
+       JOIN role_permissions rp ON rp.role_id = sm.role_id
+      WHERE sm.venue_id = ? AND sm.is_active = 1 AND sm.deleted_at IS NULL AND rp.permission_key = ?
+      ORDER BY sm.display_name, sm.id`,
+    [venueId, permission],
+  );
+  return rows.map((row) => ({
+    id: String(row['id']),
+    name: String(row['display_name']),
+    is_active: true,
+  }));
+}

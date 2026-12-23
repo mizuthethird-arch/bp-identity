@@ -6,6 +6,7 @@ const AMR_VALUES: ReadonlyArray<StaffAccessClaims['amr']> = [
   'google',
   'pin',
   'magic_link',
+  'passkey',
 ];
 const PRIVATE_MEMBERS: ReadonlyArray<string> = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
 
@@ -37,7 +38,7 @@ export interface StaffAccessClaims {
   rol: string;
   /** device id, optional */
   dev?: string;
-  amr: 'password' | 'google' | 'pin' | 'magic_link';
+  amr: 'password' | 'google' | 'pin' | 'magic_link' | 'passkey';
   /** Read by other services. See staffAccessClaims(). */
   venue_id?: string;
   role?: string;

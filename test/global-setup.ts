@@ -28,6 +28,7 @@ export default async function setup(): Promise<() => Promise<void>> {
     JWT_SIGNING_KEYS: signingKeys('test-kid'),
     JWT_ACTIVE_KID: 'test-kid',
     MAGIC_LINK_CODE_PEPPER: randomBytes(32).toString('base64url'),
+    MFA_SECRET_KEY: randomBytes(32).toString('base64url'),
     CORS_ORIGINS: 'http://127.0.0.1:5173,http://localhost:5173',
     CSRF_ALLOWED_ORIGINS: '',
     COOKIE_SECURE: 'true',

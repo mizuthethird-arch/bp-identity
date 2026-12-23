@@ -37,6 +37,7 @@ const STAFF = `SELECT id FROM staff_members WHERE user_id IN (${USERS})`;
 
 interface PersonOptions {
   name?: string;
+  roleId?: string;
   active?: boolean;
   removed?: boolean;
   pin?: boolean;
@@ -83,7 +84,7 @@ async function addPerson(options: PersonOptions = {}): Promise<string> {
       staffId,
       options.venueId ?? VENUE_ID,
       userId,
-      ROLE_IDS.floor,
+      options.roleId ?? ROLE_IDS.floor,
       name,
       active ? 1 : 0,
       removed ? new Date() : null,
@@ -164,6 +165,33 @@ afterAll(async () => {
   await pool.query('DELETE FROM venues WHERE id = ?', [OTHER_VENUE_ID]);
   await clearLoginFixtures(pool);
   await pool.end();
+});
+
+describe('GET /internal/staff?permission=', () => {
+  const withPermission = async (permission: string): Promise<request.Response> =>
+    request(app())
+      .get('/internal/staff')
+      .query({ permission })
+      .set('Authorization', `Bearer ${await serviceToken('staff.read')}`);
+
+  it('lists only the active people whose role has the permission', async () => {
+    const roleId = ROLE_IDS.owner;
+    const boss = await addPerson({ name: 'Marta Ríos', roleId });
+    const others = [
+      await addPerson({ name: 'Ana Gil' }),
+      await addPerson({ name: 'Pablo Soto', roleId, active: false }),
+      await addPerson({ name: 'Lucía Vidal', roleId, removed: true }),
+      await addPerson({ name: 'Iria Paz', roleId, venueId: OTHER_VENUE_ID }),
+    ];
+    const { staff } = (await withPermission('staff.manage')).body as { staff: StaffPerson[] };
+    expect(staff).toContainEqual({ id: boss, name: 'Marta Ríos', is_active: true });
+    expect(staff.filter(({ id }) => others.includes(id))).toEqual([]);
+    expect((await withPermission('nobody.has')).body).toEqual({ staff: [] });
+  });
+
+  it('refuses something that is not a permission', async () => {
+    expectRefusal(await withPermission('a b'), 400, 'validation_error');
+  });
 });
 
 describe('GET /internal/staff', () => {
