@@ -92,8 +92,14 @@ afterAll(async () => {
 });
 
 describe('DEV_STAFF_ACCOUNTS', () => {
-  it('has exactly one account for each role', () => {
-    expect(DEV_STAFF_ACCOUNTS.map((account) => account.role).sort()).toEqual([...ROLES].sort());
+  it('has one account for each role, and a second owner who needs a second factor', () => {
+    const roles = DEV_STAFF_ACCOUNTS.map((account) => account.role).sort();
+    expect(roles).toEqual([...ROLES, 'owner'].sort());
+    const owners = DEV_STAFF_ACCOUNTS.filter((account) => account.role === 'owner');
+    expect(owners.map((account) => account.email)).toEqual([
+      'encargado@example.com',
+      'propietaria@security.test',
+    ]);
   });
 
   it('uses four-digit PINs and an email address for every account', () => {
