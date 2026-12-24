@@ -22,6 +22,7 @@ export interface AuthLimits {
   google: RequestHandler;
   passkeyOptions: RequestHandler;
   passkey: RequestHandler;
+  secondFactor: RequestHandler;
   serviceToken: RequestHandler;
 }
 
@@ -115,6 +116,9 @@ export function createAuthLimits(store: RateLimitStore, deviceCookieName: string
         key: byIp,
         failuresOnly: true,
       },
+    ]),
+    secondFactor: rateLimit(store, [
+      { name: 'second-factor-ip', limit: 60, windowMs: FIFTEEN_MINUTES_MS, key: byIp },
     ]),
     serviceToken: rateLimit(store, [
       {

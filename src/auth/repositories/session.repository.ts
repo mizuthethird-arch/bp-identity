@@ -210,7 +210,7 @@ export async function findSessionStaffById(
   sessionId: string,
 ): Promise<SessionStaffRecord | null> {
   const [rows] = await pool.execute<SessionStaffRow[]>(
-    `SELECT s.user_id, s.staff_id, sm.venue_id, r.name AS role_key, s.auth_method
+    `SELECT s.user_id, s.staff_id, sm.venue_id, r.key AS role_key, s.auth_method
        FROM sessions s
        JOIN staff_members sm ON sm.id = s.staff_id
        JOIN roles r ON r.id = sm.role_id

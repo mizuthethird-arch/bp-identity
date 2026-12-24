@@ -68,6 +68,8 @@ import {
   MAGIC_LINK_VALIDATION_MESSAGE,
   MAGIC_LINK_VERIFY_VALIDATION_MESSAGE,
 } from '../auth/dto/magic-link-request.dto.js';
+import type { OwnerFactorService, PermissionSession } from '../auth/owner-factor.js';
+import { askSecondFactor } from './staff-session.js';
 import type { MagicLinkService } from '../auth/magic-link.service.js';
 import { pickLocale } from '../mail/mailer.js';
 import { selfPinSchema, SELF_PIN_VALIDATION_MESSAGE } from '../auth/dto/self-pin.dto.js';
@@ -101,6 +103,7 @@ export interface StaffAuthRouterDeps {
   selfPins: SelfPinService;
   pins: PinService;
   mfa: MfaService;
+  ownerFactor: OwnerFactorService;
   invitations: StaffInvitationService;
 }
 
@@ -137,7 +140,10 @@ function secondFactorOf(body: LoginRequestDto): SecondFactor | null {
   return null;
 }
 
-function sendLoginError(res: Response, error: LoginError): void {
+function sendLoginError(
+  res: Response,
+  error: Exclude<LoginError, { kind: 'second_factor_required' }>,
+): void {
   switch (error.kind) {
     case 'no_staff_access':
       res.status(403).json({
@@ -168,6 +174,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
     sessions: deps.sessions,
     audit: deps.audit,
     mfa: deps.mfa,
+    ownerFactor: deps.ownerFactor,
   };
   const accessSpec: CookieSpec = cookieSpec('staff_access', deps.cookies, {
     maxAgeSeconds: deps.accessTtlSeconds,
@@ -226,9 +233,9 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
     return new Date(Number(decodeJwt(token).exp) * 1000);
   }
 
-  async function grantFor(role: string): Promise<SessionGrant> {
+  async function grantFor(role: string, session: PermissionSession): Promise<SessionGrant> {
     return {
-      permissions: await deps.permissionsForRole(role),
+      permissions: await deps.permissionsForRole(role, session),
       expiresAt: new Date(Date.now() + deps.accessTtlSeconds * 1000),
     };
   }
@@ -303,7 +310,17 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
           secondFactorOf(parsed.data),
         );
         if (!result.ok) {
-          sendLoginError(res, result.error);
+          if (result.error.kind === 'second_factor_required') {
+            const rememberDevice = parsed.data.remember_device === true;
+            await askSecondFactor(
+              res,
+              result.error.owed,
+              { amr: 'password', rememberDevice },
+              deps,
+            );
+          } else {
+            sendLoginError(res, result.error);
+          }
           return;
         }
 
@@ -344,7 +361,13 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         setAuthCookies(res, { access, refresh: refresh.token, csrf: randomToken(), device });
         res
           .status(200)
-          .json(toLoginResponseDto(result.user, result.staff, await grantFor(result.staff.role)));
+          .json(
+            toLoginResponseDto(
+              result.user,
+              result.staff,
+              await grantFor(result.staff.role, { userId: result.user.id, amr: 'password' }),
+            ),
+          );
       } catch (error) {
         next(error);
       }
@@ -526,7 +549,10 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
                 code: body.code,
               });
         if (!result.ok) {
-          if (result.reason === 'invalid_link') {
+          if (result.reason === 'second_factor_required') {
+            const { owed, rememberDevice } = result;
+            await askSecondFactor(res, owed, { amr: 'magic_link', rememberDevice }, deps);
+          } else if (result.reason === 'invalid_link') {
             res.status(400).json({ error: { code: 'invalid_link', message: 'Link is not valid' } });
           } else if (result.reason === 'invalid_code') {
             res.status(400).json({
@@ -582,7 +608,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
               venueId: signIn.staff.venueId,
               role: signIn.staff.roleKey,
             },
-            await grantFor(signIn.staff.roleKey),
+            await grantFor(signIn.staff.roleKey, { userId: signIn.user.id, amr: 'magic_link' }),
           ),
         );
       } catch (error) {
@@ -741,7 +767,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
             toLoginResponseDto(
               { id: user.id, email: user.email, displayName: user.displayName },
               { id: staff.id, venueId: staff.venueId, role: staff.roleKey },
-              await grantFor(staff.roleKey),
+              await grantFor(staff.roleKey, { userId: user.id, amr: 'pin' }),
             ),
           );
       } catch (error) {
@@ -989,7 +1015,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
             toLoginResponseDto(
               { id: user.id, email: user.email, displayName: user.displayName },
               { id: target.id, venueId: target.venueId, role: target.roleKey },
-              await grantFor(target.roleKey),
+              await grantFor(target.roleKey, { userId: user.id, amr: 'pin' }),
             ),
           );
       } catch (error) {
@@ -1191,6 +1217,11 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
         }
 
         const { user, staff } = result;
+        const owed = await deps.ownerFactor.owed(user.id, staff);
+        if (owed !== null) {
+          await askSecondFactor(res, owed, { amr: 'password', rememberDevice: false }, deps);
+          return;
+        }
         const context = (req as ContextRequest).context;
         const created = await deps.sessions.create({
           userId: user.id,
@@ -1219,7 +1250,7 @@ export function createStaffAuthRouter(deps: StaffAuthRouterDeps): Router {
             toLoginResponseDto(
               { id: user.id, email: user.email, displayName: user.displayName },
               { id: staff.id, venueId: staff.venueId, role: staff.roleKey },
-              await grantFor(staff.roleKey),
+              await grantFor(staff.roleKey, { userId: user.id, amr: 'password' }),
             ),
           );
       } catch (error) {

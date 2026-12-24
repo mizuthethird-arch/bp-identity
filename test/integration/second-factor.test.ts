@@ -1,7 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RowDataPacket } from 'mysql2';
 import { createPinService } from '../../src/auth/pin.service.js';
-import { stepAt, totpCode } from '../../src/auth/totp.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
 import { ROLE_IDS } from '../../src/db/seed/reference-data.js';
 import { clearLoginFixtures, seedLoginFixtures } from '../helpers/login-fixtures.js';
@@ -17,6 +16,7 @@ import {
   makeApp,
   type TestPerson,
 } from '../helpers/security-client.js';
+import { codeNow, fromBase32, wrongCode } from '../helpers/totp-codes.js';
 
 const START = new Date('2026-12-23T10:00:00Z');
 const STEP_MS = 30_000;
@@ -52,23 +52,9 @@ afterAll(async () => {
   await pool.end();
 });
 
-function fromBase32(text: string): Buffer {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  const bits = Array.from(text)
-    .map((letter) => alphabet.indexOf(letter).toString(2).padStart(5, '0'))
-    .join('');
-  return Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => parseInt(byte, 2)));
-}
-
-const codeNow = (secret: string): string => totpCode(fromBase32(secret), stepAt(new Date()));
 const nextStep = (): void => {
   vi.setSystemTime(Date.now() + STEP_MS);
 };
-/** A code that is wrong now and in the steps around it. */
-function wrongCode(secret: string): string {
-  const near = [-1, 0, 1].map((step) => totpCode(fromBase32(secret), stepAt(new Date()) + step));
-  return ['000000', '111111', '222222', '333333'].find((code) => !near.includes(code)) ?? '';
-}
 
 async function enrol(): Promise<string> {
   const res = await client.send('post', '/me/mfa/totp');
@@ -86,9 +72,9 @@ async function turnOn(): Promise<{ secret: string; recovery: string[] }> {
 }
 
 describe('turning the authenticator on', () => {
-  it('tells an owner without one that it is needed, and other roles that it is not', async () => {
+  it('says that an exempt owner and the other roles do not need one', async () => {
     const nothing = { totp_enabled: false, recovery_codes_left: 0, passkeys: [] };
-    expect((await client.send('get', '/me/mfa')).body).toEqual({ required: true, ...nothing });
+    expect((await client.send('get', '/me/mfa')).body).toEqual({ required: false, ...nothing });
     const floor = await addPerson(pool, ROLE_IDS.floor);
     await client.login(floor.email);
     expect((await client.send('get', '/me/mfa')).body).toEqual({ required: false, ...nothing });

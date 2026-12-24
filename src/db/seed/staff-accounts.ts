@@ -6,7 +6,8 @@ import { createPinService } from '../../auth/pin.service.js';
 import type { DbPool } from '../pool.js';
 import { ROLE_IDS } from './reference-data.js';
 
-// Development and test accounts: one active staff member per role. Their passwords and PINs
+// Development and test accounts: one active staff member per role, and an
+// owner who needs a second factor. Their passwords and PINs
 // are known to everyone who has this repository, so the seed script refuses production.
 
 /** The password of every development account. */
@@ -23,6 +24,12 @@ export type StaffAccountSeed = z.infer<typeof staffAccountSchema>;
 
 export const DEV_STAFF_ACCOUNTS: readonly StaffAccountSeed[] = [
   { email: 'encargado@example.com', displayName: 'Encargado Test', role: 'owner', pin: '4321' },
+  {
+    email: 'propietaria@security.test',
+    displayName: 'Propietaria Test',
+    role: 'owner',
+    pin: '8642',
+  },
   { email: 'sala@example.com', displayName: 'Sala Test', role: 'floor', pin: '2468' },
   { email: 'cocina@example.com', displayName: 'Cocina Test', role: 'kitchen', pin: '1357' },
 ];

@@ -7,6 +7,32 @@ export interface MfaFactor {
   lastUsedStep: number;
 }
 
+/** What a person has to prove who they are after the first step. */
+export interface StoredFactors {
+  totpEnabled: boolean;
+  passkeys: number;
+  recoveryCodesLeft: number;
+}
+
+export async function readFactors(db: Db, userId: string): Promise<StoredFactors> {
+  const factor = await findFactor(db, userId);
+  const [rows] = await db.query<RowDataPacket[]>(
+    'SELECT COUNT(*) AS total FROM passkeys WHERE user_id = ?',
+    [userId],
+  );
+  return {
+    totpEnabled: factor?.confirmed === true,
+    passkeys: Number(rows[0]?.['total']),
+    recoveryCodesLeft: await countRecoveryCodes(db, userId),
+  };
+}
+
+/** Reads the factors and holds them until the transaction ends, so two changes cannot cross. */
+export async function lockFactors(db: Db, userId: string): Promise<StoredFactors> {
+  await db.query('SELECT id FROM users WHERE id = ? FOR UPDATE', [userId]);
+  return readFactors(db, userId);
+}
+
 export async function findFactor(db: Db, userId: string): Promise<MfaFactor | null> {
   const [rows] = await db.query<RowDataPacket[]>(
     'SELECT secret, confirmed_at, last_used_step FROM mfa_factors WHERE user_id = ?',
@@ -56,8 +82,11 @@ export async function useStep(db: Db, userId: string, step: number): Promise<boo
   return result.affectedRows === 1;
 }
 
-export async function deleteFactor(db: Db, userId: string): Promise<void> {
+export async function deleteRecoveryCodes(db: Db, userId: string): Promise<void> {
   await db.execute('DELETE FROM recovery_codes WHERE user_id = ?', [userId]);
+}
+
+export async function deleteFactor(db: Db, userId: string): Promise<void> {
   await db.execute('DELETE FROM mfa_factors WHERE user_id = ?', [userId]);
 }
 
@@ -66,7 +95,7 @@ export async function replaceRecoveryCodes(
   userId: string,
   hashes: Buffer[],
 ): Promise<void> {
-  await db.execute('DELETE FROM recovery_codes WHERE user_id = ?', [userId]);
+  await deleteRecoveryCodes(db, userId);
   await db.query('INSERT INTO recovery_codes (user_id, code_hash) VALUES ?', [
     hashes.map((hash) => [userId, hash]),
   ]);

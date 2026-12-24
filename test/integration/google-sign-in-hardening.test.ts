@@ -298,6 +298,7 @@ describe('google sign-in hardening, email link to an unverified account', () => 
       registerVerified: () => Promise.resolve({ outcome: 'taken' }),
     };
     const service: GoogleSignInService = createGoogleSignInService({
+      ownerFactor: { owed: () => Promise.resolve(null) },
       pool,
       provider,
       sessions,

@@ -169,6 +169,48 @@ export async function isPinConfirmedBy(
   return claims?.['stf'] === staffId;
 }
 
+/** A person who passed the first step of the sign-in and owes the second one. */
+export interface FactorStepClaims {
+  /** user id */
+  sub: string;
+  /** staff_member id */
+  stf: string;
+  /** How the first step was passed. */
+  amr: StaffAccessClaims['amr'];
+  /** Whether the device is remembered once the person is in. */
+  rem: boolean;
+}
+
+const FACTOR_AUDIENCE = 'staff-factor';
+
+/** Signs the proof of the first step. Its own audience keeps it from opening any other route. */
+export function signFactorStep(
+  claims: FactorStepClaims,
+  config: StaffTokenConfig,
+  ttlSeconds: number,
+): Promise<string> {
+  return signClaims(
+    { ...claims },
+    { ...config, audience: FACTOR_AUDIENCE },
+    ttlSeconds,
+    new Date(),
+  );
+}
+
+export async function verifyFactorStep(
+  token: string,
+  config: StaffTokenConfig,
+): Promise<FactorStepClaims | null> {
+  const claims = await verifyClaims(token, { ...config, audience: FACTOR_AUDIENCE }, new Date());
+  if (claims === null) return null;
+  return {
+    sub: String(claims['sub']),
+    stf: String(claims['stf']),
+    amr: claims['amr'] as FactorStepClaims['amr'],
+    rem: claims['rem'] === true,
+  };
+}
+
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }

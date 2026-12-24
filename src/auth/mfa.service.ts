@@ -7,7 +7,9 @@ import {
   confirmFactor,
   countRecoveryCodes,
   deleteFactor,
+  deleteRecoveryCodes,
   findFactor,
+  lockFactors,
   replaceRecoveryCodes,
   savePendingFactor,
   useRecoveryCode,
@@ -26,7 +28,7 @@ const RECOVERY_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export type SecondFactor = { code: string } | { recoveryCode: string };
 
 export type FactorFailure =
-  | { ok: false; reason: 'invalid_code' | 'not_enrolled' | 'already_enabled' }
+  | { ok: false; reason: 'invalid_code' | 'not_enrolled' | 'already_enabled' | 'last_factor' }
   | { ok: false; reason: 'rate_limited'; retryAfterSeconds: number };
 
 export type FactorCheck = { ok: true } | FactorFailure;
@@ -42,8 +44,11 @@ export interface MfaService {
   state(userId: string): Promise<{ totpEnabled: boolean; recoveryCodesLeft: number }>;
   /** Null when an authenticator is already on. */
   enrol(userId: string, email: string): Promise<{ secret: string; otpauthUrl: string } | null>;
-  confirm(owner: FactorOwner, code: string): Promise<RecoveryCodesResult>;
-  disable(owner: FactorOwner, factor: SecondFactor): Promise<FactorCheck>;
+  /** With firstOnly it is refused once the person has any other factor. */
+  confirm(owner: FactorOwner, code: string, firstOnly?: boolean): Promise<RecoveryCodesResult>;
+  /** With required the last factor stays, and the recovery codes stay with the passkeys. */
+  disable(owner: FactorOwner, factor: SecondFactor, required: boolean): Promise<FactorCheck>;
+  issueRecoveryCodes(db: Db, userId: string): Promise<string[]>;
   renewRecoveryCodes(owner: FactorOwner, factor: SecondFactor): Promise<RecoveryCodesResult>;
   /** Checks and uses up a second factor. Five wrong codes in 15 minutes lock the check. */
   verify(userId: string, factor: SecondFactor): Promise<FactorCheck>;
@@ -101,12 +106,14 @@ export function createMfaService(deps: MfaDeps): MfaService {
 
   async function verify(userId: string, factor: SecondFactor): Promise<FactorCheck> {
     const stored = await findFactor(pool, userId);
-    if (stored?.confirmed !== true) return NOT_ENROLLED;
+    const enabled = stored?.confirmed === true;
+    if ('recoveryCode' in factor) {
+      if (!enabled && (await countRecoveryCodes(pool, userId)) === 0) return NOT_ENROLLED;
+      const hash = box.hash(normaliseRecoveryCode(factor.recoveryCode));
+      return limited(userId, () => useRecoveryCode(pool, userId, hash, now()));
+    }
+    if (!enabled) return NOT_ENROLLED;
     return limited(userId, async () => {
-      if ('recoveryCode' in factor) {
-        const hash = box.hash(normaliseRecoveryCode(factor.recoveryCode));
-        return useRecoveryCode(pool, userId, hash, now());
-      }
       const secret = box.open(stored.sealedSecret, userId);
       const step = matchingStep(secret, factor.code, now(), stored.lastUsedStep);
       return step !== null && useStep(pool, userId, step);
@@ -115,6 +122,7 @@ export function createMfaService(deps: MfaDeps): MfaService {
 
   return {
     verify,
+    issueRecoveryCodes,
 
     async state(userId) {
       const factor = await findFactor(pool, userId);
@@ -130,7 +138,7 @@ export function createMfaService(deps: MfaDeps): MfaService {
       return { secret: toBase32(secret), otpauthUrl: otpauthUrl(secret, ISSUER, email) };
     },
 
-    async confirm(owner, code) {
+    async confirm(owner, code, firstOnly = false) {
       const stored = await findFactor(pool, owner.userId);
       if (stored === null) return NOT_ENROLLED;
       if (stored.confirmed) return { ok: false, reason: 'already_enabled' };
@@ -141,6 +149,8 @@ export function createMfaService(deps: MfaDeps): MfaService {
       if (!check.ok) return check;
 
       return withTransaction(pool, async (conn): Promise<RecoveryCodesResult> => {
+        const { passkeys } = await lockFactors(conn, owner.userId);
+        if (firstOnly && passkeys > 0) return { ok: false, reason: 'already_enabled' };
         if (!(await confirmFactor(conn, owner.userId, stored.sealedSecret, Number(step), now()))) {
           return { ok: false, reason: 'already_enabled' };
         }
@@ -149,14 +159,18 @@ export function createMfaService(deps: MfaDeps): MfaService {
       });
     },
 
-    async disable(owner, factor) {
+    async disable(owner, factor, required) {
       const check = await verify(owner.userId, factor);
       if (!check.ok) return check;
-      await withTransaction(pool, async (conn) => {
+      return withTransaction(pool, async (conn): Promise<FactorCheck> => {
+        const { totpEnabled, passkeys } = await lockFactors(conn, owner.userId);
+        if (!totpEnabled) return NOT_ENROLLED;
+        if (required && passkeys === 0) return { ok: false, reason: 'last_factor' };
         await deleteFactor(conn, owner.userId);
+        if (!required) await deleteRecoveryCodes(conn, owner.userId);
         await audit.record({ type: 'mfa.disabled', ...owner }, conn);
+        return check;
       });
-      return check;
     },
 
     async renewRecoveryCodes(owner, factor) {

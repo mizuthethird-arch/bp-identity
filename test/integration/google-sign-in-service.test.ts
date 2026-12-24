@@ -104,6 +104,7 @@ function buildService(
   const pins = createPinService({ pool });
   const provider: OidcProvider = { exchangeCode: () => Promise.resolve(identity) };
   return createGoogleSignInService({
+    ownerFactor: { owed: () => Promise.resolve(null) },
     pool,
     provider,
     sessions,

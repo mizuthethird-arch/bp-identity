@@ -4,9 +4,10 @@ import argon2 from 'argon2';
 import request from 'supertest';
 import type { RowDataPacket } from 'mysql2';
 import { createApp } from '../../src/app.js';
-import { parseEnv } from '../../src/config/env.js';
+import { parseEnv, type Env } from '../../src/config/env.js';
 import type { DbPool } from '../../src/db/pool.js';
 import { createLogger } from '../../src/logger.js';
+import type { Mailer } from '../../src/mail/mailer.js';
 import { createMemoryStore } from '../../src/middleware/rate-limit.js';
 import { LOGIN_ORIGIN, loginCsrf } from './login-csrf.js';
 import { VENUE_ID } from './login-fixtures.js';
@@ -14,18 +15,24 @@ import { VENUE_ID } from './login-fixtures.js';
 export const PASSWORD = 'Str0ng!Pass#1';
 export const env = { ...parseEnv(process.env), CORS_ORIGINS: [LOGIN_ORIGIN] };
 
-export function makeApp(pool: DbPool): ReturnType<typeof createApp> {
+const silentMailer: Mailer = { send: () => Promise.resolve() };
+
+export function makeApp(
+  pool: DbPool,
+  overrides: Partial<Env> = {},
+  mailer: Mailer = silentMailer,
+): ReturnType<typeof createApp> {
   const sink = new Writable({
     write: (_chunk, _encoding, done) => {
       done();
     },
   });
   return createApp({
-    env,
+    env: { ...env, ...overrides },
     logger: createLogger('silent', sink),
     pool,
     rateLimitStore: createMemoryStore(),
-    mailer: { send: () => Promise.resolve() },
+    mailer,
   });
 }
 
@@ -61,9 +68,19 @@ export async function clearFactors(pool: DbPool): Promise<void> {
   }
 }
 
-export function accessCookieOf(res: request.Response): string {
+/** The whole Set-Cookie line of a cookie, or an empty text. */
+export function cookieLineOf(res: request.Response, name: string): string {
   const lines = res.headers['set-cookie'] as unknown as string[] | undefined;
-  return (lines ?? []).find((line) => line.startsWith('bp_s_at='))?.split(';')[0] ?? '';
+  return (lines ?? []).find((line) => line.startsWith(`${name}=`)) ?? '';
+}
+
+/** The "name=value" of a cookie, ready to send back, or an empty text. */
+export function cookieOf(res: request.Response, name: string): string {
+  return cookieLineOf(res, name).split(';')[0] ?? '';
+}
+
+export function accessCookieOf(res: request.Response): string {
+  return cookieOf(res, 'bp_s_at');
 }
 
 export function errorCodeOf(res: request.Response): string {

@@ -35,6 +35,7 @@ export default async function setup(): Promise<() => Promise<void>> {
     COOKIE_NAME_PREFIX: '',
     PANEL_URL: 'http://127.0.0.1:5283',
     TRUST_PROXY: '1',
+    OWNER_FACTOR_EXEMPT: '@example.com,@security.test',
   });
   return stop;
 }

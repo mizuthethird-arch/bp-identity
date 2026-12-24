@@ -21,6 +21,8 @@ import { createStaffInternalRouter } from './routes/staff-internal.js';
 import { createCustomerMeRouter } from './routes/customer-me.js';
 import { createMeSecurityRouter } from './routes/me-security.js';
 import { createPasskeyAuthRouter } from './routes/passkey-auth.js';
+import { createOwnerFactorService, type OwnerFactorService } from './auth/owner-factor.js';
+import { createSecondFactorRouter } from './routes/second-factor.js';
 import { createMfaService } from './auth/mfa.service.js';
 import { createPasskeyService } from './auth/passkey.service.js';
 import { createSecretBox } from './auth/secret-box.js';
@@ -100,7 +102,14 @@ export function createApp({
     box: createSecretBox(env.MFA_SECRET_KEY),
     limits: rateStore,
   });
-  const passkeys = createPasskeyService({ pool, sessions, audit, panelUrl: env.PANEL_URL });
+  const passkeys = createPasskeyService({ pool, sessions, audit, mfa, panelUrl: env.PANEL_URL });
+  const ownerFactor = createOwnerFactorService({
+    pool,
+    exempt: env.OWNER_FACTOR_EXEMPT,
+    permissionsForRole: (roleKey) => permissionCache.get(roleKey),
+  });
+  const permissionsForRole: OwnerFactorService['permissionsFor'] = (role, session) =>
+    ownerFactor.permissionsFor(role, session);
   const keys = env.signingKeys.map(importSigningKey);
   const signing = {
     keys,
@@ -173,6 +182,7 @@ export function createApp({
           selfPins: createSelfPinService({ pool, audit }),
           pins,
           mfa,
+          ownerFactor,
           invitations: createStaffInvitationService({
             pool,
             mailer: outboundMailer,
@@ -189,6 +199,7 @@ export function createApp({
             codePepper: env.MAGIC_LINK_CODE_PEPPER,
             sessions,
             devices,
+            ownerFactor,
           }),
           audit,
           cookies: cookieOptions,
@@ -196,7 +207,7 @@ export function createApp({
           accessTtlSeconds: env.STAFF_ACCESS_TTL_SECONDS,
           refreshTtlSeconds: env.STAFF_REFRESH_TTL_SECONDS,
           csrfAllowedOrigins: csrfOrigins,
-          permissionsForRole: (roleKey: string) => permissionCache.get(roleKey),
+          permissionsForRole,
         }),
       );
       app.use(
@@ -205,7 +216,7 @@ export function createApp({
           cookies: cookieOptions,
           signing,
           sessions,
-          permissionsForRole: (roleKey: string) => permissionCache.get(roleKey),
+          permissionsForRole,
           csrfAllowedOrigins: csrfOrigins,
           staff: createStaffAdminService({ pool, audit }),
           roles: createRoleAdminService({
@@ -222,10 +233,11 @@ export function createApp({
           pool,
           mfa,
           passkeys,
+          ownerFactor,
           cookies: cookieOptions,
           signing,
           sessions,
-          permissionsForRole: (roleKey: string) => permissionCache.get(roleKey),
+          permissionsForRole,
           csrfAllowedOrigins: csrfOrigins,
           editLimit: adminLimits.edit,
         }),
@@ -236,7 +248,27 @@ export function createApp({
           passkeys,
           devices,
           refreshTokens: createRefreshTokenService({ pool }),
-          permissionsForRole: (roleKey: string) => permissionCache.get(roleKey),
+          permissionsForRole,
+          staffName: (staffId: string) => findStaffName(pool, staffId),
+          signing,
+          cookies: cookieOptions,
+          accessTtlSeconds: env.STAFF_ACCESS_TTL_SECONDS,
+          refreshTtlSeconds: env.STAFF_REFRESH_TTL_SECONDS,
+          csrfAllowedOrigins: csrfOrigins,
+        }),
+      );
+      app.use(
+        createSecondFactorRouter({
+          limits,
+          pool,
+          sessions,
+          audit,
+          devices,
+          mfa,
+          passkeys,
+          ownerFactor,
+          refreshTokens: createRefreshTokenService({ pool }),
+          permissionsForRole,
           staffName: (staffId: string) => findStaffName(pool, staffId),
           signing,
           cookies: cookieOptions,
@@ -251,7 +283,7 @@ export function createApp({
           signing,
           accessTtlSeconds: env.STAFF_ACCESS_TTL_SECONDS,
           sessions,
-          permissionsForRole: (roleKey: string) => permissionCache.get(roleKey),
+          permissionsForRole,
           csrfAllowedOrigins: csrfOrigins,
           pairLimit: limits.pair,
           adminLimits,
@@ -305,9 +337,10 @@ export function createApp({
                   audit,
                   devices,
                   registration: customerRegistration,
+                  ownerFactor,
                 }),
           refreshTokens: createRefreshTokenService({ pool }),
-          permissionsForRole: (roleKey: string) => permissionCache.get(roleKey),
+          permissionsForRole,
           staffSigning: signing,
           staffName: (staffId: string) => findStaffName(pool, staffId),
           customerSigning,

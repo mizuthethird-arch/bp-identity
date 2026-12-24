@@ -16,6 +16,7 @@ import {
   type LoginStaff,
   type LoginUser,
 } from './login.service.js';
+import type { OwedFactor, OwnerFactorService } from './owner-factor.js';
 import type { SessionService } from './session.service.js';
 import { findActiveStaffByUserId, type StaffRecord } from './repositories/staff.repository.js';
 import {
@@ -57,6 +58,7 @@ export interface CustomerProfile {
 export type GoogleSignInResult =
   | { outcome: 'customer'; sessionId: string; account: CustomerProfile }
   | { outcome: 'staff'; sessionId: string; user: LoginUser; staff: LoginStaff }
+  | { outcome: 'second_factor_required'; owed: OwedFactor }
   | { outcome: 'invalid' }
   | { outcome: 'no_panel_access' };
 
@@ -67,6 +69,7 @@ export interface GoogleSignInDeps {
   audit: AuditLogger;
   devices: DeviceTokenService;
   registration: CustomerRegistrationService;
+  ownerFactor: Pick<OwnerFactorService, 'owed'>;
 }
 
 export interface GoogleSignInService {
@@ -231,6 +234,9 @@ export function createGoogleSignInService(deps: GoogleSignInDeps): GoogleSignInS
     if (user === null || user.isLocked) return INVALID;
     const staff = await findActiveStaffByUserId(pool, user.id);
     if (staff === null) return NO_PANEL_ACCESS;
+
+    const owed = await deps.ownerFactor.owed(user.id, staff);
+    if (owed !== null) return { outcome: 'second_factor_required', owed };
 
     const sessionId = await openStaffSession(loginDeps, user, staff, input, 'google');
     if (input.existingDeviceToken !== null) {

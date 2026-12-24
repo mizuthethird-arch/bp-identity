@@ -53,12 +53,20 @@ const contract = parse(
  * - switch runs behind requireAuth, so it is auth, not pub.
  * - the remembered-device routes and Google sign-in take their credential from a cookie or an
  *   OAuth code, not from a session, so they are pub.
+ * - the second step of the sign-in answers 401 without the cookie of the first step.
  */
+const SECOND_FACTOR = '/staff/auth/second-factor';
 const ACCESS_OVERRIDES: Record<string, string> = {
   'POST /staff/auth/switch': 'auth',
   'GET /staff/auth/device': 'pub',
   'DELETE /staff/auth/device': 'pub',
   'POST /auth/google': 'pub',
+  [`GET ${SECOND_FACTOR}`]: 'auth',
+  [`POST ${SECOND_FACTOR}`]: 'auth',
+  [`POST ${SECOND_FACTOR}/totp`]: 'auth',
+  [`POST ${SECOND_FACTOR}/totp/confirm`]: 'auth',
+  [`POST ${SECOND_FACTOR}/passkey/options`]: 'auth',
+  [`POST ${SECOND_FACTOR}/passkey`]: 'auth',
 };
 
 const UNKNOWN_ID = randomUUID();
