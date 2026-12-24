@@ -161,6 +161,8 @@ const envSchema = z
     VENUE_ID: z.guid().default('11111111-1111-1111-1111-111111111111'),
     /** RabbitMQ for the outbox relay. Without it the outbox only fills up (tests). */
     RABBITMQ_URL: z.url().optional(),
+    /** Whether old sessions, sign-in links and sign-in attempts are deleted once a day. */
+    RETENTION: z.enum(['on', 'off']).default('off'),
     SERVICE_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(300),
     /** Google sign-in is on only when all three GOOGLE_* variables are set. */
     GOOGLE_ISSUER: z.url().refine(isSecureUrl, LOOPBACK_OR_HTTPS_MESSAGE).optional(),

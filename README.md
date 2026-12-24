@@ -19,6 +19,8 @@ The identity database holds `users`, `staff_members`, `sessions`, `refresh_token
 
 `pnpm migrate up` runs the migrations in `migrations/`. `pnpm seed` creates the default venue, its roles and the development staff accounts. For dev data from the monolith, run `scripts/copy-from-legacy.ts` in bp-platform.
 
+With `RETENTION=on`, once a day `src/jobs/retention.ts` deletes sessions and sign-in links 30 days after they end, and sign-in attempts after 12 months. The names of former staff stay, because the working-time record of four years needs them.
+
 ## Settings
 
 See `.env.example`. Secrets come from Docker secrets through `<VAR>_FILE`: `DB_PASSWORD`, `JWT_SIGNING_KEYS` (the `{"keys": [...]}` set of `make secrets`), `JWT_ACTIVE_KID`, `MAGIC_LINK_CODE_PEPPER`, `MFA_SECRET_KEY` (32 characters or more; losing it means everybody enrols their authenticator again). Passkeys belong to the host of `PANEL_URL`.
