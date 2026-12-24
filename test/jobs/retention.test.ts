@@ -3,7 +3,12 @@ import type { RowDataPacket } from 'mysql2';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseEnv } from '../../src/config/env.js';
 import { createPool, type DbPool } from '../../src/db/pool.js';
-import { forgetOldAccess } from '../../src/jobs/retention.js';
+import {
+  ensureDefaultVenue,
+  ROLE_IDS,
+  seedReferenceData,
+} from '../../src/db/seed/reference-data.js';
+import { forgetFormerStaff, forgetOldAccess } from '../../src/jobs/retention.js';
 import { runMigrations } from '../helpers/migrate.js';
 
 const NOW = new Date('2026-12-24T12:00:00.000Z');
@@ -151,5 +156,132 @@ describe('forgetOldAccess', () => {
     const kept = [await session(new Date())];
     await forgetOldAccess(pool);
     expect(await column('id', 'sessions')).toEqual(kept);
+  });
+});
+
+describe('forgetFormerStaff', () => {
+  const YEARS = 4;
+  const FORMER = 'Antigua persona del equipo';
+  const LEFT_LONG_AGO = new Date('2022-12-24T11:59:59.999Z');
+  const LEFT_AT_LIMIT = new Date('2022-12-24T12:00:00.000Z');
+  const VENUES = [randomUUID(), randomUUID()];
+
+  const clearStaff = async (): Promise<void> => {
+    await pool.query('DELETE FROM staff_members WHERE venue_id IN (?)', [VENUES]);
+    await pool.query("DELETE FROM users WHERE email LIKE 'former-staff-%'");
+  };
+  beforeAll(async () => {
+    await seedReferenceData(pool, await ensureDefaultVenue(pool));
+  });
+  beforeEach(clearStaff);
+  afterAll(clearStaff);
+
+  async function user(kind = 'staff'): Promise<string> {
+    const id = randomUUID();
+    await pool.query("INSERT INTO users (id, email, display_name, kind) VALUES (?, ?, 'Uxía', ?)", [
+      id,
+      `former-staff-${id}@example.com`,
+      kind,
+    ]);
+    return id;
+  }
+
+  async function staff(
+    linkedUser: string | null,
+    deletedAt: Date | null,
+    { venue = VENUES[0], isActive = false } = {},
+  ): Promise<string> {
+    const id = randomUUID();
+    await pool.query(
+      `INSERT INTO staff_members (id, venue_id, user_id, role_id, display_name, is_active, deleted_at)
+       VALUES (?, ?, ?, ?, 'Uxía', ?, ?)`,
+      [id, venue, linkedUser, ROLE_IDS.owner, isActive, deletedAt],
+    );
+    return id;
+  }
+
+  async function nameOf(table: 'users' | 'staff_members', id: string): Promise<string> {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT display_name FROM ${table} WHERE id = ?`,
+      [id],
+    );
+    return String(rows[0]?.['display_name']);
+  }
+
+  it('replaces the name of the staff record and its user, and keeps both rows', async () => {
+    const userOfStaff = await user();
+    const id = await staff(userOfStaff, LEFT_LONG_AGO);
+    expect(await forgetFormerStaff(pool, YEARS, NOW)).toEqual({ formerStaff: 1 });
+    expect(await nameOf('staff_members', id)).toBe(FORMER);
+    expect(await nameOf('users', userOfStaff)).toBe(FORMER);
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT user_id, role_id, deleted_at FROM staff_members WHERE id = ?',
+      [id],
+    );
+    expect(rows).toEqual([
+      { user_id: userOfStaff, role_id: ROLE_IDS.owner, deleted_at: LEFT_LONG_AGO },
+    ]);
+  });
+
+  it('replaces the name of a staff record without a user', async () => {
+    const id = await staff(null, LEFT_LONG_AGO);
+    expect(await forgetFormerStaff(pool, YEARS, NOW)).toEqual({ formerStaff: 1 });
+    expect(await nameOf('staff_members', id)).toBe(FORMER);
+  });
+
+  it.each([
+    ['is active', null, true],
+    ['is only inactive', null, false],
+    ['left exactly at the limit', LEFT_AT_LIMIT, false],
+    ['left recently', JUST_OVER, false],
+  ])('keeps the name of a person who %s', async (_case, deletedAt, isActive) => {
+    const userOfStaff = await user();
+    const id = await staff(userOfStaff, deletedAt, { isActive });
+    expect(await forgetFormerStaff(pool, YEARS, NOW)).toEqual({ formerStaff: 0 });
+    expect(await nameOf('staff_members', id)).toBe('Uxía');
+    expect(await nameOf('users', userOfStaff)).toBe('Uxía');
+  });
+
+  it.each([
+    ['is not deleted', null],
+    ['was deleted recently', LEFT_AT_LIMIT],
+  ])('keeps the name of a user whose other staff record %s', async (_case, deletedAt) => {
+    const userOfStaff = await user();
+    const old = await staff(userOfStaff, LEFT_LONG_AGO);
+    const other = await staff(userOfStaff, deletedAt, { venue: VENUES[1] });
+    expect(await forgetFormerStaff(pool, YEARS, NOW)).toEqual({ formerStaff: 1 });
+    expect(await nameOf('staff_members', old)).toBe(FORMER);
+    expect(await nameOf('staff_members', other)).toBe('Uxía');
+    expect(await nameOf('users', userOfStaff)).toBe('Uxía');
+  });
+
+  it('keeps the name of a linked customer account and of a user without a staff record', async () => {
+    const customer = await user('customer');
+    const unlinked = await user();
+    await staff(customer, LEFT_LONG_AGO);
+    expect(await forgetFormerStaff(pool, YEARS, NOW)).toEqual({ formerStaff: 1 });
+    expect(await nameOf('users', customer)).toBe('Uxía');
+    expect(await nameOf('users', unlinked)).toBe('Uxía');
+  });
+
+  it('counts 0 the second time', async () => {
+    await staff(await user(), LEFT_LONG_AGO);
+    await staff(null, LEFT_LONG_AGO);
+    expect(await forgetFormerStaff(pool, YEARS, NOW)).toEqual({ formerStaff: 2 });
+    expect(await forgetFormerStaff(pool, YEARS, NOW)).toEqual({ formerStaff: 0 });
+  });
+
+  it('uses the years it gets', async () => {
+    await staff(null, LEFT_LONG_AGO);
+    expect(await forgetFormerStaff(pool, YEARS + 1, NOW)).toEqual({ formerStaff: 0 });
+    expect(await forgetFormerStaff(pool, YEARS, NOW)).toEqual({ formerStaff: 1 });
+  });
+
+  it('uses the time of the call by default', async () => {
+    const recent = await staff(null, new Date());
+    const old = await staff(null, new Date('2000-01-01T00:00:00.000Z'));
+    expect(await forgetFormerStaff(pool, YEARS)).toEqual({ formerStaff: 1 });
+    expect(await nameOf('staff_members', recent)).toBe('Uxía');
+    expect(await nameOf('staff_members', old)).toBe(FORMER);
   });
 });

@@ -55,3 +55,29 @@ export async function forgetOldAccess(
   );
   return { sessions, magicLinks, attempts: attempts.affectedRows };
 }
+
+const FORMER_STAFF_NAME = 'Antigua persona del equipo';
+
+/** Replaces the name of the staff who left more than the years ago. Their rows stay for the history. */
+export async function forgetFormerStaff(
+  pool: DbPool,
+  years: number,
+  now = new Date(),
+): Promise<{ formerStaff: number }> {
+  return withTransaction(pool, async (tx) => {
+    await tx.query(
+      `UPDATE users SET display_name = ?
+        WHERE kind = 'staff'
+          AND id IN (SELECT user_id FROM staff_members WHERE deleted_at < DATE_SUB(?, INTERVAL ? YEAR))
+          AND NOT EXISTS (SELECT 1 FROM staff_members sm WHERE sm.user_id = users.id
+                            AND (sm.deleted_at IS NULL OR sm.deleted_at >= DATE_SUB(?, INTERVAL ? YEAR)))`,
+      [FORMER_STAFF_NAME, now, years, now, years],
+    );
+    const [staff] = await tx.query<ResultSetHeader>(
+      `UPDATE staff_members SET display_name = ?
+        WHERE deleted_at < DATE_SUB(?, INTERVAL ? YEAR) AND display_name <> ?`,
+      [FORMER_STAFF_NAME, now, years, FORMER_STAFF_NAME],
+    );
+    return { formerStaff: staff.affectedRows };
+  });
+}

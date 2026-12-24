@@ -476,3 +476,17 @@ describe('parseEnv, Google sign-in', () => {
     );
   });
 });
+
+describe('STAFF_NAME_RETENTION_YEARS', () => {
+  it('is 4 years by default and can be changed', () => {
+    expect(parseEnv(validSource).STAFF_NAME_RETENTION_YEARS).toBe(4);
+    const env = parseEnv({ ...validSource, STAFF_NAME_RETENTION_YEARS: '1' });
+    expect(env.STAFF_NAME_RETENTION_YEARS).toBe(1);
+  });
+
+  it.each(['0', '-1', '1.5', 'four'])('refuses %s', (value) => {
+    expect(() => parseEnv({ ...validSource, STAFF_NAME_RETENTION_YEARS: value })).toThrow(
+      /STAFF_NAME_RETENTION_YEARS/,
+    );
+  });
+});
