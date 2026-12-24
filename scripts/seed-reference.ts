@@ -14,7 +14,7 @@ if (env.NODE_ENV === 'production') {
 
 const pool = createPool(env);
 try {
-  await ensureDefaultVenue(pool);
+  await ensureDefaultVenue(pool, env.VENUE_ID);
   const venueId = await seedFirstVenue(pool);
   await seedStaffAccounts(pool, venueId, DEV_STAFF_ACCOUNTS);
   const staff = DEV_STAFF_ACCOUNTS.map((account) => `${account.email} (${account.role})`).join(

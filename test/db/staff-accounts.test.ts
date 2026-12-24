@@ -113,6 +113,13 @@ describe('ensureDefaultVenue', () => {
     ]);
     expect(count).toBe(1);
   });
+
+  it('creates the venue it is given', async () => {
+    const other = '99999999-9999-9999-9999-999999999999';
+    expect(await ensureDefaultVenue(pool, other)).toBe(other);
+    expect(await countRows('SELECT COUNT(*) AS n FROM venues WHERE id = ?', [other])).toBe(1);
+    await pool.query('DELETE FROM venues WHERE id = ?', [other]);
+  });
 });
 
 describe('seedStaffAccounts', () => {
