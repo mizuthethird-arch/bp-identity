@@ -7,6 +7,8 @@ import {
 import { parseEnv } from './config/env.js';
 import { createLogger } from './logger.js';
 import { createApp } from './app.js';
+import { startDailyJob } from './jobs/daily-job.js';
+import { forgetOldAccess } from './jobs/retention.js';
 import { Redis } from 'ioredis';
 import { createMemoryStore, createValkeyStore } from './middleware/rate-limit.js';
 import { loadServiceClients } from './auth/service-token.service.js';
@@ -39,6 +41,12 @@ const relay = broker
     })
   : undefined;
 relay?.start();
+const retention = startDailyJob({
+  name: 'retention',
+  isOn: env.RETENTION === 'on',
+  logger,
+  run: () => forgetOldAccess(pool),
+});
 
 const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT, env: env.NODE_ENV }, 'server listening');
@@ -47,7 +55,7 @@ const server = app.listen(env.PORT, () => {
 function shutdown(signal: string): void {
   logger.info({ signal }, 'shutting down');
   server.close(() => {
-    void Promise.all([relay?.stop(), broker?.close()])
+    void Promise.all([retention.stop(), relay?.stop(), broker?.close()])
       .then(() => pool.end())
       .then(
         () => process.exit(0),
