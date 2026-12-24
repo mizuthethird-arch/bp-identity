@@ -78,7 +78,7 @@ interface Body {
 const bodyOf = (res: { body: unknown }): Body => res.body as Body;
 
 const tokenOf = (message: MailMessage | undefined): string =>
-  /#token=([A-Za-z0-9_-]+)/.exec(message?.text ?? '')?.[1] ?? '';
+  /#token=([A-Za-z0-9_-]+)/.exec(message?.variables['link'] ?? '')?.[1] ?? '';
 
 async function rows<T extends RowDataPacket>(sql: string, params: unknown[] = []): Promise<T[]> {
   const [result] = await pool.query<T[]>(sql, params);
@@ -230,7 +230,7 @@ describe('changing the email', () => {
     const customer = await seedCustomer();
     await pool.query("UPDATE users SET locale = 'gl' WHERE id = ?", [customer.id]);
     await patch(await signIn(customer.email), { email: `nuevo-test-${randomUUID()}@example.com` });
-    expect(sent[0]?.subject).toContain('Confirma o teu novo correo');
+    expect(sent[0]).toMatchObject({ template: 'customer_email_change', locale: 'gl' });
   });
 
   it('does nothing for the email the account already has', async () => {

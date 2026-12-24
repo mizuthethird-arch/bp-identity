@@ -147,12 +147,8 @@ describe('parseEnv', () => {
       expect(env.JWT_ACTIVE_KID).toBe('k1');
     });
 
-    it('applies defaults for the mail settings to a local SMTP server', () => {
-      const env = parseEnv(validSource);
-      expect(env.MAIL_SMTP_HOST).toBe('localhost');
-      expect(env.MAIL_SMTP_PORT).toBe(1025);
-      expect(env.MAIL_SMTP_SECURE).toBe(false);
-      expect(env.MAIL_FROM).toBe('no-reply@praza.local');
+    it('sends the account mails to notify by default', () => {
+      expect(parseEnv(validSource).NOTIFY_URL).toBe('http://notify:3000');
     });
 
     describe('TRUST_PROXY', () => {
@@ -197,8 +193,8 @@ describe('parseEnv', () => {
       });
     });
 
-    it('rejects a MAIL_FROM that is not an email address', () => {
-      expect(() => parseEnv({ ...validSource, MAIL_FROM: 'not-an-address' })).toThrow(/MAIL_FROM/);
+    it('rejects a NOTIFY_URL that is not a web address', () => {
+      expect(() => parseEnv({ ...validSource, NOTIFY_URL: 'notify' })).toThrow(/NOTIFY_URL/);
     });
 
     it('applies defaults for JWT, staff TTL and cookie variables', () => {

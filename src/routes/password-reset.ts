@@ -8,7 +8,7 @@ import {
 } from '../auth/dto/password-reset.dto.js';
 import type { z } from 'zod';
 import type { PasswordResetService } from '../auth/password-reset.service.js';
-import { pickLocale } from '../mail/templates/layout.js';
+import { pickLocale } from '../mail/mailer.js';
 import type { AuthLimits } from '../middleware/auth-limits.js';
 
 /** The audience-neutral reset request, produced by each audience's body schema. */

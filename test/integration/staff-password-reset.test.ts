@@ -172,7 +172,7 @@ async function login(email: string, password: string): Promise<request.Response>
 
 function tokenFromLatestEmail(): string {
   const message = mailer.sent[mailer.sent.length - 1];
-  const match = /#token=([A-Za-z0-9_-]+)/.exec(message?.text ?? '');
+  const match = /#token=([A-Za-z0-9_-]+)/.exec(message?.variables['link'] ?? '');
   if (!match?.[1]) throw new Error('email has no reset link');
   return match[1];
 }
@@ -212,8 +212,8 @@ describe('POST /api/v1/staff/auth/password/forgot', () => {
     expect(res.status).toBe(202);
     expect(mailer.sent).toHaveLength(1);
     expect(mailer.sent[0]?.to).toBe(OWNER);
-    expect(mailer.sent[0]?.text).toContain(`${PANEL_URL}/auth/reset#token=`);
-    expect(mailer.sent[0]?.subject).toBe('Restablece tu contraseña de Bar Praza');
+    expect(mailer.sent[0]?.variables['link']).toContain(`${PANEL_URL}/auth/reset#token=`);
+    expect(mailer.sent[0]).toMatchObject({ template: 'staff_password_reset', locale: 'es' });
   });
 
   it('answers 429 after three requests for the same email within an hour', async () => {
@@ -393,7 +393,7 @@ describe('POST /api/v1/staff/auth/password/reset', () => {
     expect((await resetWith(tokenFromLatestEmail(), NEW_PASSWORD)).status).toBe(204);
 
     const notice = mailer.sent[mailer.sent.length - 1];
-    expect(notice?.subject).toBe('Tu contraseña de Bar Praza se ha cambiado');
+    expect(notice).toMatchObject({ template: 'staff_password_changed', variables: {} });
     expect(notice?.to).toBe(OWNER);
     expect(logLines.join('')).toContain('"event":"password.reset"');
   });

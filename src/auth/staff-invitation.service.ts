@@ -4,9 +4,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { AuditLogger } from '../audit/audit-logger.js';
 import type { DbPool } from '../db/pool.js';
 import { withTransaction } from '../db/transaction.js';
-import type { Mailer } from '../mail/mailer.js';
-import type { MailLocale } from '../mail/templates/layout.js';
-import { renderStaffInvitation } from '../mail/templates/staff-invitation.js';
+import type { Mailer, MailLocale } from '../mail/mailer.js';
 import { checkPasswordPolicy, type PasswordProblem } from './password-policy.js';
 import { checkNewPin, type PinProblem } from './pin-policy.js';
 import { setPasswordHash } from './repositories/password-reset.repository.js';
@@ -172,13 +170,11 @@ export function createStaffInvitationService(
     });
     if (staffId === null) return { ok: false, reason: 'already_staff' };
 
-    const mail = renderStaffInvitation(input.locale, `${panelUrl}/auth/invite#token=${token}`);
     await mailer.send({
+      template: 'staff_invitation',
       to: email,
-      subject: mail.subject,
-      text: mail.text,
-      html: mail.html,
-      attachments: mail.attachments,
+      locale: input.locale,
+      variables: { link: `${panelUrl}/auth/invite#token=${token}` },
     });
     return { ok: true, staffId, expiresAt };
   }

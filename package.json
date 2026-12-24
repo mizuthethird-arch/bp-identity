@@ -19,8 +19,8 @@
     "migrate": "bp-migrate"
   },
   "dependencies": {
-    "@barpraza/contracts": "0.75.0",
-    "@barpraza/service-kit": "0.11.41",
+    "@barpraza/contracts": "0.79.0",
+    "@barpraza/service-kit": "0.12.2",
     "@simplewebauthn/server": "14.2.1",
     "argon2": "0.45.2",
     "cors": "2.8.5",
@@ -28,7 +28,6 @@
     "ioredis": "6.0.0",
     "jose": "6.2.18",
     "mysql2": "3.25.0",
-    "nodemailer": "10.3.1",
     "pino": "10.4.0",
     "zod": "4.6.7"
   },
@@ -38,7 +37,6 @@
     "@types/cors": "2.8.19",
     "@types/express": "5.0.6",
     "@types/node": "26.6.6",
-    "@types/nodemailer": "8.0.2",
     "@types/supertest": "6.0.3",
     "@vitest/coverage-v8": "5.1.1",
     "ajv": "8.20.0",

@@ -92,7 +92,10 @@ describe('customer registration service', () => {
       account: { id: NEW_ID, email: EMAIL, displayName: 'Ana', locale: 'gl' },
     });
     expect(sent.map((message) => message.to)).toEqual([EMAIL]);
-    expect(sent[0]?.text).toContain('https://customers.test/auth/login');
+    expect(sent[0]).toMatchObject({
+      template: 'customer_account_exists',
+      variables: { link: 'https://customers.test/auth/login' },
+    });
     expect(create).not.toHaveBeenCalled();
   });
 

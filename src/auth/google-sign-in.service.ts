@@ -2,7 +2,7 @@ import { createOutbox } from '@barpraza/service-kit';
 import type { AuditLogger } from '../audit/audit-logger.js';
 import type { DbPool } from '../db/pool.js';
 import { withTransaction } from '../db/transaction.js';
-import type { MailLocale } from '../mail/templates/layout.js';
+import type { MailLocale } from '../mail/mailer.js';
 import type { OidcIdentity, OidcProvider } from '../ports/oidc.js';
 import { startCustomerSession, type CustomerLoginDeps } from './customer-login.service.js';
 import type { CustomerRegistrationService } from './customer-registration.service.js';

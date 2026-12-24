@@ -19,7 +19,7 @@ import type { AuthLimits } from '../middleware/auth-limits.js';
 import { parseCookies } from '../middleware/cookies.js';
 import { csrfProtection } from '../middleware/csrf.js';
 import { requestContext, type RequestContext } from '../middleware/request-context.js';
-import { pickLocale } from '../mail/templates/layout.js';
+import { pickLocale } from '../mail/mailer.js';
 import { OidcUnavailableError } from '../ports/oidc.js';
 
 export interface GoogleAuthRouterDeps {

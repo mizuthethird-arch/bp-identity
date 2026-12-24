@@ -138,13 +138,8 @@ const envSchema = z
       .min(300)
       .max(7776000)
       .default(604800),
-    MAIL_SMTP_HOST: z.string().min(1).default('localhost'),
-    MAIL_SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
-    MAIL_SMTP_SECURE: z
-      .enum(['true', 'false'])
-      .default('false')
-      .transform((value) => value === 'true'),
-    MAIL_FROM: z.email().default('no-reply@praza.local'),
+    /** Where notify sends the account mails. */
+    NOTIFY_URL: z.url().default('http://notify:3000'),
     /** Secret that keys the six-digit magic-link code hash. Never logged. */
     MAGIC_LINK_CODE_PEPPER: z.string().min(32),
     /** Secret that encrypts the TOTP secrets and keys the hash of the recovery codes. Never logged. */

@@ -87,7 +87,7 @@ async function inviteAsOwner(): Promise<string> {
     .set('Cookie', `bp_s_at=${access}; bp_csrf=${csrf}`)
     .send({ display_name: 'Nueva Persona', email: INVITEE_EMAIL, role_id: ROLE_IDS.floor });
   expect(invited.status).toBe(201);
-  const match = /#token=([A-Za-z0-9_-]{43})/.exec(sent[sent.length - 1]?.text ?? '');
+  const match = /#token=([A-Za-z0-9_-]{43})/.exec(sent[sent.length - 1]?.variables['link'] ?? '');
   return match?.[1] ?? '';
 }
 

@@ -2,8 +2,6 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { DbPool } from '../db/pool.js';
 import { withTransaction } from '../db/transaction.js';
 import type { Mailer } from '../mail/mailer.js';
-import { renderCustomerEmailChange } from '../mail/templates/customer-email-change.js';
-import type { MailLocale } from '../mail/templates/layout.js';
 import {
   emailTakenByAnother,
   findOpenEmailChange,
@@ -83,10 +81,11 @@ export function createCustomerProfileService(deps: CustomerProfileDeps): Custome
         tokenHash: sha256(token),
         expiresAt: new Date(now().getTime() + 24 * HOUR_MS),
       });
-      const locale: MailLocale = current.locale === 'gl' ? 'gl' : 'es';
       await mailer.send({
+        template: 'customer_email_change',
         to: email,
-        ...renderCustomerEmailChange(locale, `${appUrl}/cuenta/correo#token=${token}`),
+        locale: current.locale === 'gl' ? 'gl' : 'es',
+        variables: { link: `${appUrl}/cuenta/correo#token=${token}` },
       });
       return { kind: 'pending', pendingEmail: email };
     },

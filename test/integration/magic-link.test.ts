@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
+import { decodeJwt } from 'jose';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { Writable } from 'node:stream';
 import type { RowDataPacket } from 'mysql2';
 import { createApp } from '../../src/app.js';
@@ -10,6 +13,7 @@ import { createPool, type DbPool } from '../../src/db/pool.js';
 import { runMigrations } from '../helpers/migrate.js';
 import type { Mailer, MailMessage } from '../../src/mail/mailer.js';
 import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
+import { loginCsrf } from '../helpers/login-csrf.js';
 
 // Magic-link sign-in against a real MySQL. Mail goes to an in-memory capture, not to
 // Mailpit, so the tests do not depend on the dev stack.
@@ -141,10 +145,9 @@ async function linkFor(email: string, options: { rememberDevice?: boolean } = {}
 }
 
 function codeFromLatestEmail(): string {
-  const message = mailer.sent[mailer.sent.length - 1];
-  const match = /(\d{3}) (\d{3})/.exec(message?.text ?? '');
-  if (!match?.[1] || !match[2]) throw new Error('email has no code');
-  return match[1] + match[2];
+  const code = mailer.sent[mailer.sent.length - 1]?.variables['code'];
+  if (!code) throw new Error('email has no code');
+  return code;
 }
 
 function verifyCode(email: string, code: string): request.Test {
@@ -198,12 +201,40 @@ describe('POST /api/v1/staff/auth/magic-link (request)', () => {
     const res = await requestLink(ENCARGADO);
     expect(res.status).toBe(202);
     expect(mailer.sent).toHaveLength(1);
-    const message = mailer.sent[0];
-    expect(message?.to).toBe(ENCARGADO);
-    expect(message?.subject).toBe('Tu código para entrar a Bar Praza');
-    expect(message?.text).toMatch(/\d{3} \d{3}/);
-    expect(message?.text).not.toContain('#token=');
-    expect(message?.html).not.toMatch(/<a\b/i);
+    expect(mailer.sent[0]).toEqual({
+      template: 'staff_magic_link',
+      to: ENCARGADO,
+      locale: 'es',
+      variables: { code: expect.stringMatching(/^\d{6}$/) as string },
+    });
+  });
+
+  it('sends the code through notify with its own service token', async () => {
+    const calls: { url: string | undefined; token: string; body: MailMessage }[] = [];
+    const notify = createServer((req, res) => {
+      let raw = '';
+      req.on('data', (chunk: Buffer) => (raw += chunk.toString()));
+      req.on('end', () => {
+        const token = (req.headers.authorization ?? '').replace('Bearer ', '');
+        calls.push({ url: req.url, token, body: JSON.parse(raw) as MailMessage });
+        res.end('{}');
+      });
+    });
+    await new Promise<void>((resolve) => notify.listen(0, '127.0.0.1', resolve));
+    const port = String((notify.address() as AddressInfo).port);
+    const app = createApp({
+      env: { ...env, CORS_ORIGINS: [ORIGIN], NOTIFY_URL: `http://127.0.0.1:${port}` },
+      logger,
+      pool,
+      serviceClients: [{ id: 'identity', scopes: ['notifications.send'], secret: 'secret' }],
+    });
+    const res = await request(app).post(REQUEST).use(loginCsrf()).send({ email: ENCARGADO });
+    await new Promise((resolve) => notify.close(resolve));
+    expect(res.status).toBe(202);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe('/internal/notifications');
+    expect(calls[0]?.body).toMatchObject({ template: 'staff_magic_link', to: ENCARGADO });
+    expect(decodeJwt(calls[0]?.token ?? '')).toMatchObject({ scope: 'notifications.send' });
   });
 
   it('sends nothing to a customer account that has no staff access', async () => {
@@ -215,7 +246,7 @@ describe('POST /api/v1/staff/auth/magic-link (request)', () => {
   it('answers Galician when Accept-Language asks for gl', async () => {
     const res = await requestLink(ENCARGADO, {}, { 'Accept-Language': 'gl-ES,gl;q=0.9' });
     expect(res.status).toBe(202);
-    expect(mailer.sent[0]?.subject).toBe('O teu código para entrar en Bar Praza');
+    expect(mailer.sent[0]?.locale).toBe('gl');
   });
 
   it('answers 429 with the 15-minute window as Retry-After after ten requests from one IP', async () => {
