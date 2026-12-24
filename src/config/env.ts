@@ -165,6 +165,7 @@ const envSchema = z
     RABBITMQ_URL: z.url().optional(),
     /** Whether old sessions, sign-in links and sign-in attempts are deleted once a day. */
     RETENTION: z.enum(['on', 'off']).default('off'),
+    STAFF_NAME_RETENTION_YEARS: z.coerce.number().int().positive().default(4),
     SERVICE_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(300),
     /** Google sign-in is on only when all three GOOGLE_* variables are set. */
     GOOGLE_ISSUER: z.url().refine(isSecureUrl, LOOPBACK_OR_HTTPS_MESSAGE).optional(),

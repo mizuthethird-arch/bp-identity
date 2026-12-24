@@ -8,7 +8,7 @@ import { parseEnv } from './config/env.js';
 import { createLogger } from './logger.js';
 import { createApp } from './app.js';
 import { startDailyJob } from './jobs/daily-job.js';
-import { forgetOldAccess } from './jobs/retention.js';
+import { forgetFormerStaff, forgetOldAccess } from './jobs/retention.js';
 import { Redis } from 'ioredis';
 import { createMemoryStore, createValkeyStore } from './middleware/rate-limit.js';
 import { loadServiceClients } from './auth/service-token.service.js';
@@ -45,7 +45,10 @@ const retention = startDailyJob({
   name: 'retention',
   isOn: env.RETENTION === 'on',
   logger,
-  run: () => forgetOldAccess(pool),
+  run: async () => ({
+    ...(await forgetOldAccess(pool)),
+    ...(await forgetFormerStaff(pool, env.STAFF_NAME_RETENTION_YEARS)),
+  }),
 });
 
 const server = app.listen(env.PORT, () => {
