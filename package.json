@@ -19,7 +19,7 @@
     "migrate": "bp-migrate"
   },
   "dependencies": {
-    "@barpraza/contracts": "0.79.0",
+    "@barpraza/contracts": "0.82.0",
     "@barpraza/service-kit": "0.12.2",
     "@simplewebauthn/server": "14.2.1",
     "argon2": "0.45.2",

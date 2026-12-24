@@ -77,6 +77,7 @@ function link(overrides: Partial<LatestLinkRecord> = {}): LatestLinkRecord {
 
 function makeService(): ReturnType<typeof createMagicLinkService> {
   return createMagicLinkService({
+    ownerFactor: { owed: () => Promise.resolve(null) },
     pool: POOL,
     mailer: { send: vi.fn().mockResolvedValue(undefined) },
     codePepper: PEPPER,
@@ -122,6 +123,7 @@ describe('verifyCode when sign-in fails after the link was spent', () => {
     signInReady();
     const sessions = { create: vi.fn().mockRejectedValue(new Error('db down')), revoke: vi.fn() };
     const service = createMagicLinkService({
+      ownerFactor: { owed: () => Promise.resolve(null) },
       pool: POOL,
       mailer: { send: vi.fn().mockResolvedValue(undefined) },
       codePepper: PEPPER,
@@ -148,6 +150,7 @@ describe('verifyCode when sign-in fails after the link was spent', () => {
       remember: vi.fn().mockRejectedValue(new Error('device store down')),
     };
     const service = createMagicLinkService({
+      ownerFactor: { owed: () => Promise.resolve(null) },
       pool: POOL,
       mailer: { send: vi.fn().mockResolvedValue(undefined) },
       codePepper: PEPPER,

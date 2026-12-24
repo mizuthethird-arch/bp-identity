@@ -1,4 +1,5 @@
 import type { Request, RequestHandler, Response } from 'express';
+import type { PermissionSession } from '../auth/owner-factor.js';
 import { parseCookies } from './cookies.js';
 
 export interface StaffPrincipal {
@@ -31,7 +32,7 @@ export interface StaffAuthDeps {
   /** True when the session is live but its staff member was deactivated. Optional. */
   isStaffDeactivated?(sessionId: string, staffId: string): Promise<boolean>;
   /** Cached by the caller. */
-  permissionsForRole(roleKey: string): Promise<ReadonlyArray<string>>;
+  permissionsForRole(roleKey: string, session: PermissionSession): Promise<ReadonlyArray<string>>;
   now?: () => number;
 }
 
@@ -91,7 +92,10 @@ async function authorize(
     return false;
   }
 
-  const permissions = await deps.permissionsForRole(claims.rol);
+  const permissions = await deps.permissionsForRole(claims.rol, {
+    userId: claims.sub,
+    amr: claims.amr,
+  });
   if (permission !== undefined && !permissions.includes(permission)) {
     res.status(403).json(FORBIDDEN_BODY);
     return false;

@@ -1,7 +1,11 @@
+import type { PermissionSession } from './owner-factor.js';
 import type { StaffAccessClaims } from './staff-token.js';
 
 export interface StaffAccessLookups {
-  permissionsForRole: (roleKey: string) => Promise<ReadonlyArray<string>>;
+  permissionsForRole: (
+    roleKey: string,
+    session: PermissionSession,
+  ) => Promise<ReadonlyArray<string>>;
   staffName: (staffId: string) => Promise<string>;
 }
 
@@ -13,11 +17,12 @@ export async function staffAccessClaims(
   claims: StaffAccessClaims,
   lookups: StaffAccessLookups,
 ): Promise<StaffAccessClaims> {
+  const session = { userId: claims.sub, amr: claims.amr };
   return {
     ...claims,
     venue_id: claims.vid,
     role: claims.rol,
-    permissions: [...(await lookups.permissionsForRole(claims.rol))],
+    permissions: [...(await lookups.permissionsForRole(claims.rol, session))],
     name: await lookups.staffName(claims.stf),
   };
 }

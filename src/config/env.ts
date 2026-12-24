@@ -144,6 +144,8 @@ const envSchema = z
     MAGIC_LINK_CODE_PEPPER: z.string().min(32),
     /** Secret that encrypts the TOTP secrets and keys the hash of the recovery codes. Never logged. */
     MFA_SECRET_KEY: z.string().min(32),
+    /** Owners who may sign in without a second factor: emails or "@domain" entries. Only for demos and tests. */
+    OWNER_FACTOR_EXEMPT: commaList,
     /** Base URL of the staff panel. Password-reset emails point here, and passkeys belong to its host. */
     PANEL_URL: z.url().default('http://127.0.0.1:5283'),
     /** Base URL of the customer app. Customer mails point here. */

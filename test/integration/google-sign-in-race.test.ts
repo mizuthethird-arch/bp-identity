@@ -69,6 +69,7 @@ function input(surface: GoogleSignInInput['surface']): GoogleSignInInput {
 function serviceFor(identity: OidcIdentity): GoogleSignInService {
   const sessions = createSessionService({ pool, sessionTtlSeconds: env.STAFF_REFRESH_TTL_SECONDS });
   return createGoogleSignInService({
+    ownerFactor: { owed: () => Promise.resolve(null) },
     pool,
     provider: { exchangeCode: () => Promise.resolve(identity) },
     sessions,

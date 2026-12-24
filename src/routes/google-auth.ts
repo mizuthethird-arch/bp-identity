@@ -14,7 +14,8 @@ import {
 } from '../auth/cookies.js';
 import type { RefreshTokenService } from '../auth/refresh-token.service.js';
 import { signCustomerAccessToken, type StaffTokenConfig } from '../auth/staff-token.js';
-import { answerStaffSession } from './staff-session.js';
+import { answerStaffSession, askSecondFactor } from './staff-session.js';
+import type { StaffAuthDeps } from '../middleware/require-staff.js';
 import type { AuthLimits } from '../middleware/auth-limits.js';
 import { parseCookies } from '../middleware/cookies.js';
 import { csrfProtection } from '../middleware/csrf.js';
@@ -27,7 +28,7 @@ export interface GoogleAuthRouterDeps {
   /** Null when Google sign-in is not configured. The route then answers not_found. */
   signIn: GoogleSignInService | null;
   refreshTokens: RefreshTokenService;
-  permissionsForRole: (roleKey: string) => Promise<ReadonlyArray<string>>;
+  permissionsForRole: StaffAuthDeps['permissionsForRole'];
   staffSigning: StaffTokenConfig;
   staffName: (staffId: string) => Promise<string>;
   customerSigning: StaffTokenConfig;
@@ -107,6 +108,13 @@ export function createGoogleAuthRouter(deps: GoogleAuthRouterDeps): Router {
         return answerCustomer(res, result);
       case 'staff':
         return answerStaffSession(res, result, 'google', { ...deps, signing: deps.staffSigning });
+      case 'second_factor_required':
+        return askSecondFactor(
+          res,
+          result.owed,
+          { amr: 'google', rememberDevice: false },
+          { cookies: deps.cookies, signing: deps.staffSigning },
+        );
       case 'no_panel_access':
         res.status(403).json(NO_PANEL_ACCESS_BODY);
         return;

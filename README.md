@@ -23,7 +23,7 @@ With `RETENTION=on`, once a day `src/jobs/retention.ts` deletes sessions and sig
 
 ## Settings
 
-See `.env.example`. Secrets come from Docker secrets through `<VAR>_FILE`: `DB_PASSWORD`, `JWT_SIGNING_KEYS` (the `{"keys": [...]}` set of `make secrets`), `JWT_ACTIVE_KID`, `MAGIC_LINK_CODE_PEPPER`, `MFA_SECRET_KEY` (32 characters or more; losing it means everybody enrols their authenticator again). Passkeys belong to the host of `PANEL_URL`.
+See `.env.example`. Secrets come from Docker secrets through `<VAR>_FILE`: `DB_PASSWORD`, `JWT_SIGNING_KEYS` (the `{"keys": [...]}` set of `make secrets`), `JWT_ACTIVE_KID`, `MAGIC_LINK_CODE_PEPPER`, `MFA_SECRET_KEY` (32 characters or more; losing it means everybody enrols their authenticator again). Passkeys belong to the host of `PANEL_URL`. Every owner needs an authenticator app or a passkey to sign in; `OWNER_FACTOR_EXEMPT` (emails or `@domain` entries, empty by default) leaves some out and is only for demos and tests.
 
 ## Run the tests (Docker only)
 

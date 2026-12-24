@@ -14,6 +14,7 @@ import {
   type StaffRecord,
 } from './repositories/staff.repository.js';
 import type { MfaService, SecondFactor } from './mfa.service.js';
+import type { OwedFactor, OwnerFactorService } from './owner-factor.js';
 import type { SessionService } from './session.service.js';
 import type { SessionAuthMethod } from './repositories/session.repository.js';
 
@@ -22,6 +23,7 @@ export type LoginError =
   | { kind: 'no_staff_access' }
   | { kind: 'mfa_required' }
   | { kind: 'invalid_code' }
+  | { kind: 'second_factor_required'; owed: OwedFactor }
   | { kind: 'rate_limited'; retryAfterSeconds: number };
 
 export interface LoginContext {
@@ -52,7 +54,10 @@ export interface LoginDeps {
   now?: () => Date;
 }
 
-export type PasswordLoginDeps = LoginDeps & { mfa: Pick<MfaService, 'state' | 'verify'> };
+export type PasswordLoginDeps = LoginDeps & {
+  mfa: Pick<MfaService, 'state' | 'verify'>;
+  ownerFactor: Pick<OwnerFactorService, 'owed'>;
+};
 
 // Unknown emails are verified against a real argon2 hash of a random secret so
 // their response time matches a wrong password. Prevents user enumeration by timing.
@@ -81,14 +86,18 @@ async function invalidCredentials(
   return { ok: false, error: { kind: 'invalid_credentials' } };
 }
 
-/** Asks for the second factor of a person who has one. Null when the sign-in may go on. */
+/** Asks for the second factor of a person who has one or must have one. Null when the sign-in may go on. */
 async function secondFactorError(
   deps: PasswordLoginDeps,
   userId: string,
+  staff: StaffRecord,
   factor: SecondFactor | null,
 ): Promise<LoginError | null> {
   const { totpEnabled } = await deps.mfa.state(userId);
-  if (!totpEnabled) return null;
+  if (!totpEnabled) {
+    const owed = await deps.ownerFactor.owed(userId, staff);
+    return owed === null ? null : { kind: 'second_factor_required', owed };
+  }
   if (factor === null) return { kind: 'mfa_required' };
 
   const check = await deps.mfa.verify(userId, factor);
@@ -133,7 +142,7 @@ export async function loginStaff(
     return { ok: false, error: { kind: 'no_staff_access' } };
   }
 
-  const factorError = await secondFactorError(deps, user.id, factor);
+  const factorError = await secondFactorError(deps, user.id, staff, factor);
   if (factorError !== null) return { ok: false, error: factorError };
 
   const sessionId = await openStaffSession(deps, user, staff, context, 'password');

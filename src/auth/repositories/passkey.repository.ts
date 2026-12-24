@@ -80,12 +80,8 @@ export async function markPasskeyUsed(
   ]);
 }
 
-export async function deletePasskey(db: Db, userId: string, id: string): Promise<boolean> {
-  const [result] = await db.execute<ResultSetHeader>(
-    'DELETE FROM passkeys WHERE id = ? AND user_id = ?',
-    [id, userId],
-  );
-  return result.affectedRows === 1;
+export async function deletePasskey(db: Db, userId: string, id: string): Promise<void> {
+  await db.execute('DELETE FROM passkeys WHERE id = ? AND user_id = ?', [id, userId]);
 }
 
 /** Stores a challenge and clears the expired ones. A sign-in challenge names no user. */

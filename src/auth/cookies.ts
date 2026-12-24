@@ -1,5 +1,11 @@
 export type CookieKind =
-  'staff_access' | 'staff_refresh' | 'customer_access' | 'customer_refresh' | 'csrf' | 'device';
+  | 'staff_access'
+  | 'staff_refresh'
+  | 'staff_factor'
+  | 'customer_access'
+  | 'customer_refresh'
+  | 'csrf'
+  | 'device';
 
 export interface CookieSpec {
   name: string;
@@ -18,6 +24,8 @@ export interface CookieConfig {
 const DEFAULT_MAX_AGE_SECONDS = 43200;
 const ACCESS_DEFAULT_MAX_AGE_SECONDS = 900;
 const STAFF_REFRESH_PATH = '/api/v1/staff/auth';
+/** How long a person has for the second step of the sign-in. */
+export const FACTOR_STEP_SECONDS = 600;
 const CUSTOMER_REFRESH_PATH = '/api/v1/auth';
 /** Remembered-device cookie lifetime: 30 days, matching the blueprint's sliding idle expiry. */
 export const DEVICE_COOKIE_MAX_AGE_SECONDS = 2592000;
@@ -57,6 +65,16 @@ export function cookieSpec(
         name: 'bp_s_rt',
         path: STAFF_REFRESH_PATH,
         maxAgeSeconds: opts.maxAgeSeconds,
+        httpOnly: true,
+        sameSite: 'strict',
+        secure,
+      };
+      break;
+    case 'staff_factor':
+      spec = {
+        name: 'bp_s_2fa',
+        path: STAFF_REFRESH_PATH,
+        maxAgeSeconds: FACTOR_STEP_SECONDS,
         httpOnly: true,
         sameSite: 'strict',
         secure,

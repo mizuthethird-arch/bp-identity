@@ -36,6 +36,7 @@ import {
   markStaffAccess,
   type StaffRecord,
 } from './repositories/staff.repository.js';
+import type { OwedFactor, OwnerFactorService } from './owner-factor.js';
 import type { SessionService } from './session.service.js';
 import type { DeviceTokenService } from './device-token.service.js';
 import { secondsBetween } from './rate-limited.js';
@@ -53,6 +54,7 @@ export interface MagicLinkServiceDeps {
   codePepper: string;
   sessions: SessionService;
   devices: DeviceTokenService;
+  ownerFactor: Pick<OwnerFactorService, 'owed'>;
   now?: () => Date;
   newId?: () => string;
   randomToken?: () => string;
@@ -99,7 +101,8 @@ export type MagicLinkFailure =
 export type MagicLinkVerifyResult =
   | { ok: true; signIn: MagicLinkSignIn }
   | { ok: false; reason: Exclude<MagicLinkFailure, 'rate_limited'>; attemptsLeft?: number }
-  | { ok: false; reason: 'rate_limited'; retryAfterSeconds: number };
+  | { ok: false; reason: 'rate_limited'; retryAfterSeconds: number }
+  | { ok: false; reason: 'second_factor_required'; owed: OwedFactor; rememberDevice: boolean };
 
 export interface MagicLinkCodeInput extends MagicLinkSignInInput {
   /** The address the code was sent to. Normalised like a request. */
@@ -155,7 +158,6 @@ export function createMagicLinkService(deps: MagicLinkServiceDeps): MagicLinkSer
     await recordAuthAttempt(pool, { kind: 'magic_link', subjectKey, ipHash, outcome, at });
   }
 
-  /** Shared finish for both sign-in paths, once the link or code has been spent. */
   /**
    * Runs once the link or code has been spent. There is no database transaction across
    * these writes, so a failure undoes what was done: the session is revoked and the link
@@ -215,6 +217,21 @@ export function createMagicLinkService(deps: MagicLinkServiceDeps): MagicLinkSer
       await releaseMagicLink(pool, linkId);
       throw error;
     }
+  }
+
+  /** Shared finish of the link and the code: a session, or the second step the person still owes. */
+  async function finish(
+    link: { id: string; rememberDevice: boolean },
+    user: UserRecord,
+    staff: StaffRecord,
+    input: MagicLinkSignInInput,
+    at: Date,
+  ): Promise<MagicLinkVerifyResult> {
+    const { rememberDevice } = link;
+    const owed = await deps.ownerFactor.owed(user.id, staff);
+    if (owed !== null) return { ok: false, reason: 'second_factor_required', owed, rememberDevice };
+    const signIn = await completeSignIn(link.id, user, staff, rememberDevice, input, at);
+    return { ok: true, signIn };
   }
 
   async function request(input: MagicLinkRequestInput): Promise<MagicLinkRequestOutcome> {
@@ -299,9 +316,9 @@ export function createMagicLinkService(deps: MagicLinkServiceDeps): MagicLinkSer
 
     if (!(await consumeMagicLink(pool, link.id, at))) return fail('expired', 'link_expired');
 
-    const signIn = await completeSignIn(link.id, user, staff, link.rememberDevice, input, at);
+    const result = await finish(link, user, staff, input, at);
     await recordAttempt(null, input.ipHash, 'ok', at);
-    return { ok: true, signIn };
+    return result;
   }
 
   async function verifyCode(input: MagicLinkCodeInput): Promise<MagicLinkVerifyResult> {
@@ -362,9 +379,9 @@ export function createMagicLinkService(deps: MagicLinkServiceDeps): MagicLinkSer
         await recordAttempt(subjectKey, input.ipHash, 'expired', at);
         return { ok: false, reason: 'link_expired' };
       }
-      const signIn = await completeSignIn(link.id, user, staff, link.rememberDevice, input, at);
+      const result = await finish(link, user, staff, input, at);
       await recordAttempt(subjectKey, input.ipHash, 'ok', at);
-      return { ok: true, signIn };
+      return result;
     }
 
     // A code from an earlier request, now replaced, answers 410 and does not count as a wrong try.

@@ -21,7 +21,8 @@ import {
   type LoginStaff,
   type LoginUser,
 } from './login.service.js';
-import type { FactorOwner } from './mfa.service.js';
+import type { FactorOwner, MfaService } from './mfa.service.js';
+import { lockFactors } from './repositories/mfa.repository.js';
 import {
   deletePasskey,
   findPasskey,
@@ -40,7 +41,16 @@ const NAME = 'Bar Praza';
 const CHALLENGE_LIFE_MS = 5 * 60 * 1000;
 
 export type RegisterResult =
-  { ok: true; passkey: PasskeyRecord } | { ok: false; reason: 'invalid_passkey' | 'passkey_taken' };
+  | { ok: true; passkey: PasskeyRecord; recoveryCodes: string[] | null }
+  | { ok: false; reason: 'invalid_passkey' | 'passkey_taken' | 'already_enabled' };
+
+/** How a change treats a person who must have a second factor. */
+export interface RegisterRules {
+  /** The first factor also brings the recovery codes. */
+  required: boolean;
+  /** Refused once the person has any factor. */
+  firstOnly?: boolean;
+}
 
 export type PasskeySignInResult =
   | { ok: true; sessionId: string; user: LoginUser; staff: LoginStaff }
@@ -49,8 +59,18 @@ export type PasskeySignInResult =
 export interface PasskeyService {
   list(userId: string): Promise<PasskeyRecord[]>;
   creationOptions(userId: string, email: string): Promise<PublicKeyCredentialCreationOptionsJSON>;
-  register(owner: FactorOwner, label: string, response: unknown): Promise<RegisterResult>;
-  remove(owner: FactorOwner, id: string): Promise<boolean>;
+  register(
+    owner: FactorOwner,
+    label: string,
+    response: unknown,
+    rules: RegisterRules,
+  ): Promise<RegisterResult>;
+  /** With required the last factor stays. */
+  remove(
+    owner: FactorOwner,
+    id: string,
+    required: boolean,
+  ): Promise<'removed' | 'not_found' | 'last_factor'>;
   signInOptions(): Promise<PublicKeyCredentialRequestOptionsJSON>;
   signIn(response: AuthenticationResponseJSON, context: LoginContext): Promise<PasskeySignInResult>;
 }
@@ -59,6 +79,7 @@ export interface PasskeyDeps {
   pool: DbPool;
   sessions: SessionService;
   audit: AuditLogger;
+  mfa: Pick<MfaService, 'issueRecoveryCodes'>;
   /** The panel address. Its host is the relying party id. */
   panelUrl: string;
   now?: () => Date;
@@ -112,7 +133,7 @@ export function createPasskeyService(deps: PasskeyDeps): PasskeyService {
       return options;
     },
 
-    async register(owner, label, response) {
+    async register(owner, label, response, { required, firstOnly = false }) {
       const result = await verified(() =>
         verifyRegistrationResponse({
           response: response as RegistrationResponseJSON,
@@ -136,19 +157,26 @@ export function createPasskeyService(deps: PasskeyDeps): PasskeyService {
         lastUsedAt: null,
       };
       return withTransaction(pool, async (conn): Promise<RegisterResult> => {
+        const { totpEnabled, passkeys } = await lockFactors(conn, owner.userId);
+        const isFirst = !totpEnabled && passkeys === 0;
+        if (firstOnly && !isFirst) return { ok: false, reason: 'already_enabled' };
         if (!(await insertPasskey(conn, passkey))) return { ok: false, reason: 'passkey_taken' };
         await audit.record({ type: 'passkey.added', ...owner, passkeyId: passkey.id }, conn);
-        return { ok: true, passkey };
+        const recoveryCodes =
+          required && isFirst ? await deps.mfa.issueRecoveryCodes(conn, owner.userId) : null;
+        return { ok: true, passkey, recoveryCodes };
       });
     },
 
-    remove: (owner, id) =>
+    remove: (owner, id, required) =>
       withTransaction(pool, async (conn) => {
-        const removed = await deletePasskey(conn, owner.userId, id);
-        if (removed) {
-          await audit.record({ type: 'passkey.removed', ...owner, passkeyId: id }, conn);
-        }
-        return removed;
+        const { totpEnabled } = await lockFactors(conn, owner.userId);
+        const existing = await listPasskeys(conn, owner.userId);
+        if (!existing.some((passkey) => passkey.id === id)) return 'not_found';
+        if (required && !totpEnabled && existing.length === 1) return 'last_factor';
+        await deletePasskey(conn, owner.userId, id);
+        await audit.record({ type: 'passkey.removed', ...owner, passkeyId: id }, conn);
+        return 'removed';
       }),
 
     async signInOptions() {
