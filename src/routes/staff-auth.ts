@@ -69,7 +69,7 @@ import {
   MAGIC_LINK_VERIFY_VALIDATION_MESSAGE,
 } from '../auth/dto/magic-link-request.dto.js';
 import type { MagicLinkService } from '../auth/magic-link.service.js';
-import { pickLocale } from '../mail/templates/staff-magic-link.js';
+import { pickLocale } from '../mail/mailer.js';
 import { selfPinSchema, SELF_PIN_VALIDATION_MESSAGE } from '../auth/dto/self-pin.dto.js';
 import type { SelfPinService } from '../auth/self-pin.service.js';
 import { findStaffPin } from '../auth/repositories/staff-pin.repository.js';

@@ -126,16 +126,10 @@ async function requestLink(email: string): Promise<void> {
   if (res.status !== 202) throw new Error(`magic-link request answered ${String(res.status)}`);
 }
 
-function latestEmailText(): string {
-  const message = mailer.sent[mailer.sent.length - 1];
-  if (!message) throw new Error('no email was sent');
-  return message.text;
-}
-
 function codeFromLatestEmail(): string {
-  const match = /\b(\d{3}) (\d{3})\b/.exec(latestEmailText());
-  if (!match?.[1] || !match[2]) throw new Error('email has no code');
-  return match[1] + match[2];
+  const code = mailer.sent[mailer.sent.length - 1]?.variables['code'];
+  if (!code) throw new Error('email has no code');
+  return code;
 }
 
 async function verifyWithToken(token: unknown): Promise<request.Response> {

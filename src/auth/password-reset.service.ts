@@ -4,11 +4,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { AuditLogger } from '../audit/audit-logger.js';
 import { withTransaction, type Db } from '../db/transaction.js';
 import type { DbPool } from '../db/pool.js';
-import type { Mailer } from '../mail/mailer.js';
-import { renderCustomerPasswordReset } from '../mail/templates/customer-password-reset.js';
-import { renderStaffPasswordChanged } from '../mail/templates/staff-password-changed.js';
-import { renderStaffPasswordReset } from '../mail/templates/staff-password-reset.js';
-import type { MailLocale, RenderedMail } from '../mail/templates/layout.js';
+import type { Mailer, MailLocale } from '../mail/mailer.js';
 import { checkPasswordPolicy, type PasswordProblem } from './password-policy.js';
 import {
   recordAuthAttempt,
@@ -118,12 +114,6 @@ export function createPasswordResetService(deps: PasswordResetServiceDeps): Pass
     return hasActiveStaffMembership(db, user.id);
   }
 
-  function renderResetMail(locale: MailLocale, link: string): RenderedMail {
-    return audience === 'customer'
-      ? renderCustomerPasswordReset(locale, link)
-      : renderStaffPasswordReset(locale, link);
-  }
-
   async function recordAttempt(
     kind: 'password_reset',
     subjectKey: string | null,
@@ -182,13 +172,11 @@ export function createPasswordResetService(deps: PasswordResetServiceDeps): Pass
       });
     });
 
-    const mail = renderResetMail(input.locale, `${appUrl}${RESET_PAGES[audience]}#token=${token}`);
     await mailer.send({
+      template: `${audience}_password_reset`,
       to: user.email,
-      subject: mail.subject,
-      text: mail.text,
-      html: mail.html,
-      attachments: mail.attachments,
+      locale: input.locale,
+      variables: { link: `${appUrl}${RESET_PAGES[audience]}#token=${token}` },
     });
     return 'sent';
   }
@@ -244,13 +232,11 @@ export function createPasswordResetService(deps: PasswordResetServiceDeps): Pass
     if (outcome === 'no_access') return { ok: false, reason: 'no_panel_access' };
 
     if (audience === 'customer') return { ok: true };
-    const notice = renderStaffPasswordChanged(input.locale);
     await mailer.send({
+      template: 'staff_password_changed',
       to: user.email,
-      subject: notice.subject,
-      text: notice.text,
-      html: notice.html,
-      attachments: notice.attachments,
+      locale: input.locale,
+      variables: {},
     });
     return { ok: true };
   }

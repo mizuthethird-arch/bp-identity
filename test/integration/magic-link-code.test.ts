@@ -116,14 +116,11 @@ async function requestLink(email: string, ip?: string): Promise<request.Response
   return req.send({ email });
 }
 
-/** The 6-digit code from the most recent email, spaces removed. */
+/** The 6-digit code from the most recent email. */
 function codeFromLatestEmail(): string {
   const message = mailer.sent[mailer.sent.length - 1];
   if (!message) throw new Error('no email was sent');
-  const match = /(\d{3}) (\d{3})/.exec(message.text);
-  if (!match) throw new Error('email has no code');
-  const [, first = '', second = ''] = match;
-  return first + second;
+  return String(message.variables['code']);
 }
 
 function verifyCode(email: string, code: string, ip?: string): request.Test {
@@ -140,10 +137,8 @@ describe('the 6-digit code in the magic-link email', () => {
   it('sends only the code, and stores only a keyed hash of it', async () => {
     await requestLink(ENCARGADO);
     const code = codeFromLatestEmail();
-    expect(mailer.sent[0]?.text).not.toContain('http');
-    expect(mailer.sent[0]?.html).not.toMatch(/<a\b/i);
-    const cells = [...(mailer.sent[0]?.html ?? '').matchAll(/class="code-digit"[^>]*>(\d)</g)];
-    expect(cells.map((m) => m[1]).join('')).toBe(code);
+    expect(code).toMatch(/^\d{6}$/);
+    expect(mailer.sent[0]?.variables).toEqual({ code });
 
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT c.code_hash FROM magic_link_codes c

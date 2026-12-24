@@ -24,7 +24,7 @@ import type { AuthLimits } from '../middleware/auth-limits.js';
 import { csrfProtection } from '../middleware/csrf.js';
 import { parseCookies } from '../middleware/cookies.js';
 import { requestContext, type RequestContext } from '../middleware/request-context.js';
-import { pickLocale } from '../mail/templates/layout.js';
+import { pickLocale } from '../mail/mailer.js';
 import { SESSION_EXPIRED_BODY } from '../middleware/require-staff.js';
 
 export interface CustomerAuthRouterDeps {

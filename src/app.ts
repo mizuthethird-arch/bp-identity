@@ -42,7 +42,7 @@ import { createGoogleSignInService } from './auth/google-sign-in.service.js';
 import { createGoogleOidcProvider, googleOidcConfig } from './auth/google-oidc.js';
 import { createGoogleAuthRouter } from './routes/google-auth.js';
 import { createCustomerAccountService } from './auth/customer-account.service.js';
-import { createMailerFromEnv, type Mailer } from './mail/mailer.js';
+import { createNotifyMailer, type Mailer } from './mail/mailer.js';
 import { createPermissionCache } from './auth/permissions.js';
 import { createAuditLogger } from './audit/audit-logger.js';
 import { importSigningKey } from './auth/signing-keys.js';
@@ -58,7 +58,7 @@ export interface AppDeps {
   env: Env;
   logger: AppLogger;
   pool: DbPool;
-  /** Defaults to the SMTP mailer built from env. Tests inject a capture. */
+  /** Defaults to bp-notify. Tests inject a capture. */
   mailer?: Mailer;
   /** Valkey store from main.ts; defaults to memory for a single instance. Tests share one between apps. */
   rateLimitStore?: RateLimitStore;
@@ -93,7 +93,6 @@ export function createApp({
     pins,
     sessionCapMs: env.STAFF_REMEMBERED_REFRESH_TTL_SECONDS * 1000,
   });
-  const outboundMailer = mailer ?? createMailerFromEnv(env);
   const audit = createAuditLogger(logger, env.VENUE_ID);
   const mfa = createMfaService({
     pool,
@@ -118,6 +117,19 @@ export function createApp({
     issuer: env.JWT_ISSUER,
     ttlSeconds: env.SERVICE_TOKEN_TTL_SECONDS,
   };
+  /** A token for the calls of identity itself, or null when it has no client for the scope. */
+  const mintToken = async (scope: string): Promise<string | null> => {
+    const self = serviceClients.find((client) => client.id === 'identity');
+    if (self === undefined) return null;
+    const issued = await issueServiceToken(self.id, self.secret, scope, serviceTokens);
+    return issued === null ? null : issued.access_token;
+  };
+  const outboundMailer =
+    mailer ??
+    createNotifyMailer({
+      notifyUrl: env.NOTIFY_URL,
+      mintToken: () => mintToken('notifications.send'),
+    });
   const customerAccount = createCustomerAccountService({ pool, sessions });
   const customerRegistration = createCustomerRegistrationService({
     pool,
@@ -338,17 +350,7 @@ export function createApp({
           erasure: createCustomerErasureService({
             pool,
             customersUrl: env.CUSTOMERS_URL,
-            mintToken: async () => {
-              const self = serviceClients.find((client) => client.id === 'identity');
-              if (self === undefined) return null;
-              const issued = await issueServiceToken(
-                self.id,
-                self.secret,
-                'customers.erase',
-                serviceTokens,
-              );
-              return issued === null ? null : issued.access_token;
-            },
+            mintToken: () => mintToken('customers.erase'),
           }),
           cookies: cookieOptions,
           csrfAllowedOrigins: csrfOrigins,

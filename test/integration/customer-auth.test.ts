@@ -815,8 +815,8 @@ describe('POST /api/v1/auth/password/forgot', () => {
 
     await postJson(FORGOT, { email: customer.email });
 
-    expect(mailer.sent[0]?.text).toContain('/restablecer#token=');
-    expect(mailer.sent[0]?.text).not.toContain('/auth/reset');
+    expect(mailer.sent[0]?.variables['link']).toContain('/restablecer#token=');
+    expect(mailer.sent[0]?.variables['link']).not.toContain('/auth/reset');
   });
 
   it('answers 400 validation_error for a malformed email', async () => {

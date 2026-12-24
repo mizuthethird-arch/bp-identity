@@ -3,9 +3,7 @@ import { createOutbox } from '@barpraza/service-kit';
 import { randomUUID } from 'node:crypto';
 import type { DbPool } from '../db/pool.js';
 import { withTransaction } from '../db/transaction.js';
-import type { Mailer } from '../mail/mailer.js';
-import { renderCustomerAccountExists } from '../mail/templates/customer-account-exists.js';
-import type { MailLocale } from '../mail/templates/layout.js';
+import type { Mailer, MailLocale } from '../mail/mailer.js';
 import { checkPasswordPolicy, type PasswordProblem } from './password-policy.js';
 import type { SessionService } from './session.service.js';
 import type { SessionAuthMethod } from './repositories/session.repository.js';
@@ -98,13 +96,11 @@ export function createCustomerRegistrationService(
   const newId = deps.newId ?? randomUUID;
 
   async function sendAccountExists(account: CustomerAccount): Promise<RegisterResult> {
-    const mail = renderCustomerAccountExists(account.locale, `${customerUrl}/auth/login`);
     await mailer.send({
+      template: 'customer_account_exists',
       to: account.email,
-      subject: mail.subject,
-      text: mail.text,
-      html: mail.html,
-      attachments: mail.attachments,
+      locale: account.locale,
+      variables: { link: `${customerUrl}/auth/login` },
     });
     return { outcome: 'known', account };
   }

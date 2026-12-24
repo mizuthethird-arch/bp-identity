@@ -260,7 +260,7 @@ async function activeOwnerCount(): Promise<number> {
 
 function lastToken(): string {
   const message = mailer.sent[mailer.sent.length - 1];
-  const match = /#token=([A-Za-z0-9_-]{43})/.exec(message?.text ?? '');
+  const match = /#token=([A-Za-z0-9_-]{43})/.exec(message?.variables['link'] ?? '');
   if (!match?.[1]) throw new Error('no invitation link was sent');
   return match[1];
 }

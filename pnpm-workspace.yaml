@@ -9,7 +9,7 @@ allowBuilds:
   protobufjs: false
   ssh2: false
 overrides:
-  '@barpraza/contracts': '0.75.0'
+  '@barpraza/contracts': '0.79.0'
   mysql2: '3.25.0'
   esbuild@<0.25.0: '>=0.25.0'
   glob@>=9.0.0 <=14.0.1: '>=14.0.2'

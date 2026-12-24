@@ -7,8 +7,7 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import type { DbPool } from '../db/pool.js';
-import type { Mailer } from '../mail/mailer.js';
-import { renderStaffMagicLink, type MailLocale } from '../mail/templates/staff-magic-link.js';
+import type { Mailer, MailLocale } from '../mail/mailer.js';
 import {
   recordAuthAttempt,
   lastAttemptAt,
@@ -264,13 +263,11 @@ export function createMagicLinkService(deps: MagicLinkServiceDeps): MagicLinkSer
     const code = randomCode();
     await insertMagicLinkCode(pool, { magicLinkId: linkId, codeHash: codeHash(code), at });
 
-    const mail = renderStaffMagicLink(input.locale, code);
     await mailer.send({
+      template: 'staff_magic_link',
       to: user.email,
-      subject: mail.subject,
-      text: mail.text,
-      html: mail.html,
-      attachments: mail.attachments,
+      locale: input.locale,
+      variables: { code },
     });
     return 'sent';
   }
