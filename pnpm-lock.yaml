@@ -187,8 +187,8 @@ importers:
         specifier: 0.82.0
         version: 0.82.0
       '@barpraza/service-kit':
-        specifier: 0.12.5
-        version: 0.12.5(@types/node@26.6.6)
+        specifier: 0.12.6
+        version: 0.12.6(@types/node@26.6.6)
       '@simplewebauthn/server':
         specifier: 14.2.1
         version: 14.2.1
@@ -295,8 +295,8 @@ packages:
     resolution: {integrity: sha512-KSukBMBknGKfT++Q9feI/PkJnsMw5KE1Om2M9CvwMHoV9rasD5FlYWLQIHFH491Ji2wEtYHLFf11CTvLX6o5mA==}
     hasBin: true
 
-  '@barpraza/service-kit@0.12.5':
-    resolution: {integrity: sha512-yv1FZWFKZG2Z4SX7J+XwYoEwSTjqL/HS+fOuUyTFkyL0y/V3YY2EatgFCBmmECScdNIhj8xW5R9IAgn1HU09Ag==}
+  '@barpraza/service-kit@0.12.6':
+    resolution: {integrity: sha512-HEc7khveU1jgyei/7CuTT/Fu+rcClpQx6KbWp3a26CErv/1cqJerajJ7t2MjG/iBGePTUhJ0OghSa29mQLjs5g==}
     hasBin: true
 
   '@barpraza/testing@0.5.55':
@@ -2662,7 +2662,7 @@ snapshots:
       - '@types/node'
       - supports-color
 
-  '@barpraza/service-kit@0.12.5(@types/node@26.6.6)':
+  '@barpraza/service-kit@0.12.6(@types/node@26.6.6)':
     dependencies:
       '@barpraza/contracts': 0.82.0
       '@opentelemetry/api': 1.10.0

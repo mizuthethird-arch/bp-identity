@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "@barpraza/contracts": "0.82.0",
-    "@barpraza/service-kit": "0.12.5",
+    "@barpraza/service-kit": "0.12.6",
     "@simplewebauthn/server": "14.2.1",
     "argon2": "0.45.2",
     "cors": "2.8.5",
